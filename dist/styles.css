@@ -3434,3 +3434,256 @@ td {
     display: block;
   }
 }
+/* Tracking and capture flows */
+.month-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 24px;
+}
+.month-toolbar label {
+  max-width: 225px;
+}
+.month-toolbar input {
+  font-size: 1rem;
+}
+.month-toolbar .text-button {
+  margin-left: auto;
+}
+.section-heading-inline {
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 25px;
+}
+.section-heading-inline p {
+  margin: 0;
+  color: var(--muted);
+}
+.section-heading-inline .btn {
+  flex-shrink: 0;
+}
+.benefit-values {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 25px;
+}
+.benefit-values span {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin-bottom: 7px;
+}
+.benefit-values strong {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  color: var(--green);
+}
+.benefit-record > .section-header {
+  align-items: flex-start;
+}
+.benefit-record .eyebrow {
+  display: block;
+  font-size: 0.75rem;
+  letter-spacing: 0.4px;
+  line-height: 1.6;
+}
+.credit-history {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 17px;
+  font-size: 0.875rem;
+}
+.credit-history summary {
+  cursor: pointer;
+  color: var(--green);
+  margin-bottom: 12px;
+}
+.credit-row {
+  display: flex;
+  gap: 15px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.credit-row span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.scan-intro {
+  text-align: center;
+}
+.scan-intro > .round-icon {
+  margin: 0 auto 16px;
+}
+.file-drop {
+  display: block;
+  border: 2px dashed #adc5b4;
+  border-radius: 12px;
+  padding: 24px;
+  background: var(--soft);
+  font-weight: 600;
+  color: var(--green);
+  text-align: center;
+}
+.file-drop input {
+  display: block;
+  margin-top: 14px;
+  background: white;
+  font-size: 0.875rem;
+}
+.modal-body details {
+  margin-top: 16px;
+}
+.modal-body summary {
+  cursor: pointer;
+  color: var(--green);
+  font-size: 0.875rem;
+  margin-bottom: 15px;
+}
+.modal-body details label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 0.875rem;
+}
+.assistant-panel {
+  padding: 26px;
+  margin-bottom: 24px;
+}
+.assistant-panel label {
+  display: block;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.assistant-panel textarea {
+  margin-bottom: 14px;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.assistant-panel .button-row {
+  justify-content: flex-end;
+}
+.assistant-panel .button-row .btn {
+  flex: initial;
+}
+.assistant-panel #voice-status {
+  margin: 12px 0 0;
+  min-height: 0;
+}
+.quick-prompts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 20px;
+}
+.prompt-chip {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 9px 13px;
+  font-size: 0.875rem;
+  background: #f7faf7;
+  color: var(--green);
+}
+.assistant-answer {
+  padding: 28px;
+}
+.assistant-answer h2 {
+  font-size: 1.4rem;
+}
+.assistant-answer > p {
+  margin-top: 15px;
+  line-height: 1.7;
+}
+.assistant-answer .button-row {
+  justify-content: flex-start;
+}
+.assistant-answer .button-row .btn {
+  flex: initial;
+}
+.sidebar {
+  overflow-y: auto;
+}
+.sidebar nav {
+  gap: 3px;
+}
+.sidebar .brand {
+  margin-bottom: 26px;
+}
+.sidebar .nav-link {
+  padding-block: 11px;
+}
+.sidebar-bottom {
+  padding-top: 16px;
+}
+@media (max-width: 760px) {
+  .month-toolbar {
+    gap: 8px;
+  }
+  .month-toolbar label {
+    flex: 1;
+    min-width: 145px;
+    max-width: none;
+  }
+  .month-toolbar .text-button {
+    width: 100%;
+    justify-content: center;
+    margin: 6px 0;
+  }
+  .month-toolbar .btn {
+    padding-inline: 11px;
+  }
+  .benefit-values {
+    gap: 8px;
+  }
+  .benefit-values strong {
+    font-size: 1.25rem;
+  }
+  .benefit-values span {
+    font-size: 0.8125rem;
+  }
+  .section-heading-inline {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .page-heading > .button-row {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .page-heading > .button-row .btn {
+    flex: 1;
+    min-height: 45px;
+  }
+  .benefit-record .badge {
+    display: inline-flex;
+  }
+  .assistant-panel,
+  .assistant-answer {
+    padding: 22px;
+  }
+  .assistant-answer .btn {
+    white-space: normal;
+  }
+  .sidebar .brand {
+    margin-bottom: 14px;
+  }
+  .file-drop {
+    padding: 18px;
+  }
+  .sidebar nav {
+    gap: 4px;
+  }
+  .sidebar .nav-link {
+    padding-block: 9px;
+  }
+}

@@ -119,6 +119,7 @@ export function recommend(state, purchase) {
         (b) =>
           b.cardId === card.id &&
           b.spent < b.target &&
+          !b.receivedDate &&
           b.deadline >= purchase.date,
       );
       return {
@@ -201,7 +202,14 @@ export function undoPurchase(state, id) {
 export function removeCard(state, id) {
   const next = structuredClone(state);
   next.cards = next.cards.filter((c) => c.id !== id);
-  for (const k of ["offers", "rules", "bonuses", "benefits", "transactions"])
+  for (const k of [
+    "offers",
+    "rules",
+    "bonuses",
+    "benefits",
+    "transactions",
+    ...(next.subscriptions ? ["subscriptions"] : []),
+  ])
     next[k] = next[k].filter((x) => x.cardId !== id);
   return next;
 }
@@ -352,6 +360,117 @@ export function validateState(data) {
       !str(b.source, 2000)
     )
       fail("Invalid benefit.");
+  const seriesMonths = new Set();
+  for (const b of data.benefits) {
+    if (b.cadence !== undefined && !["monthly", "once"].includes(b.cadence))
+      fail("Invalid benefit frequency.");
+    if (
+      b.startDate !== undefined &&
+      (!optionalDate(b.startDate) || (b.startDate && b.startDate > b.endDate))
+    )
+      fail("Invalid benefit start date.");
+    if (b.cadence === "monthly") {
+      if (
+        !str(b.month, 7) ||
+        !/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month) ||
+        +b.month.slice(0, 4) < 1900 ||
+        +b.month.slice(0, 4) > 9998 ||
+        !str(b.seriesId, 70) ||
+        !/^[a-zA-Z0-9_-]+$/.test(b.seriesId) ||
+        !bool(b.renew)
+      )
+        fail("Invalid monthly benefit.");
+      const [year, month] = b.month.split("-").map(Number);
+      const end = `${b.month}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0")}`;
+      if (b.startDate !== `${b.month}-01` || b.endDate !== end)
+        fail("Monthly dates must match the calendar month.");
+      const key = `${b.seriesId}:${b.month}`;
+      if (seriesMonths.has(key)) fail("Duplicate benefit month.");
+      seriesMonths.add(key);
+    }
+    if (b.credits !== undefined) {
+      if (!Array.isArray(b.credits) || b.credits.length > 10000)
+        fail("Invalid benefit credit history.");
+      let total = 0;
+      for (const c of b.credits) {
+        if (
+          !c ||
+          !str(c.id, 100) ||
+          !/^[a-zA-Z0-9_-]+$/.test(c.id) ||
+          ids.has(c.id) ||
+          !num(c.amount) ||
+          c.amount === 0 ||
+          !date(c.date) ||
+          (b.startDate && c.date < b.startDate) ||
+          !str(c.note, 300)
+        )
+          fail("Invalid benefit credit.");
+        ids.add(c.id);
+        total += c.amount;
+      }
+      if (round(total) > b.used)
+        fail("Used amount cannot be less than recorded credits.");
+    }
+  }
+  for (const b of data.bonuses) {
+    if (b.receivedDate !== undefined && !optionalDate(b.receivedDate))
+      fail("Invalid reward received date.");
+    if (
+      b.openedDate !== undefined &&
+      (!optionalDate(b.openedDate) ||
+        (b.openedDate && b.openedDate > b.deadline))
+    )
+      fail("Invalid account opening date.");
+    if (b.source !== undefined && !str(b.source, 2000))
+      fail("Invalid welcome offer source.");
+  }
+  for (const c of data.cards)
+    if (
+      c.anniversary !== undefined &&
+      c.anniversary !== "" &&
+      (!str(c.anniversary, 5) || !date(`2000-${c.anniversary}`))
+    )
+      fail("Invalid card anniversary. Use MM-DD.");
+  if (data.subscriptions !== undefined) {
+    if (!Array.isArray(data.subscriptions) || data.subscriptions.length > 10000)
+      fail("Invalid subscriptions.");
+    for (const s of data.subscriptions) {
+      if (
+        !s ||
+        !str(s.id, 100) ||
+        !/^[a-zA-Z0-9_-]+$/.test(s.id) ||
+        ids.has(s.id) ||
+        !cardIds.has(s.cardId) ||
+        !str(s.name, 120) ||
+        !s.name.trim() ||
+        !num(s.amount) ||
+        !["monthly", "semiannual", "annual"].includes(s.frequency) ||
+        !date(s.nextDate) ||
+        !str(s.notes) ||
+        !bool(s.active) ||
+        !Number.isInteger(s.anchorDay) ||
+        s.anchorDay < 1 ||
+        s.anchorDay > 31 ||
+        !Array.isArray(s.payments) ||
+        s.payments.length > 10000
+      )
+        fail("Invalid subscription.");
+      ids.add(s.id);
+      for (const p of s.payments) {
+        if (
+          !p ||
+          !str(p.id, 100) ||
+          !/^[a-zA-Z0-9_-]+$/.test(p.id) ||
+          ids.has(p.id) ||
+          !date(p.date) ||
+          !date(p.scheduledDate) ||
+          !num(p.amount)
+        )
+          fail("Invalid subscription payment.");
+        ids.add(p.id);
+      }
+    }
+  }
   for (const t of data.transactions)
     if (
       !date(t.date) ||

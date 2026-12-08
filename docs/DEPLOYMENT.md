@@ -21,7 +21,7 @@ For a fork intended to create a separate Site, remove the existing project ident
 
 ## Other static hosts
 
-Upload the contents of `dist/` as the web root. There is no build command. Relative asset URLs and hash routes support either a root domain or a subdirectory. A local server is necessary for ES modules; do not open `index.html` using `file://`.
+Upload the contents of `dist/` as the web root. There is no build command. Relative asset URLs and hash routes support either a root domain or a subdirectory. Include all of `vendor/ocr/`, including the compressed English model and embedded WebAssembly core. Keep the app on HTTPS for browser voice features; localhost is acceptable for development. A local server is necessary for ES modules; do not open `index.html` using `file://`.
 
 ## Local development
 

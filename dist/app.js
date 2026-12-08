@@ -1,4 +1,20 @@
 import {
+  nextAnniversary,
+  monthBounds,
+  shiftMonth,
+  monthLabel,
+  renewMonthlyBenefits,
+  addBenefitCredit,
+  undoBenefitCredit,
+  stopBenefitRenewal,
+  monthlyTotals,
+  parseBenefitText,
+  recordSubscriptionPayment,
+  undoSubscriptionPayment,
+  parsePurchaseRequest,
+} from "./tracking.js";
+import { readScreenshot } from "./ocr.js";
+import {
   CATEGORIES,
   CHANNELS,
   round,
@@ -97,7 +113,9 @@ let state,
   conflict = false;
 try {
   lastRaw = localStorage.getItem(STORAGE_KEY);
-  state = lastRaw ? validateState(JSON.parse(lastRaw)) : demoState();
+  state = renewMonthlyBenefits(
+    lastRaw ? validateState(JSON.parse(lastRaw)) : demoState(),
+  );
 } catch (e) {
   state = demoState();
   storageWarning =
@@ -108,7 +126,13 @@ let route = location.hash.slice(1) || "overview",
   ownerFilter = "",
   offerTab = "offers",
   offerSearch = "",
-  offerStatus = "all";
+  offerStatus = "all",
+  benefitMonth = today().slice(0, 7),
+  benefitTab = "monthly";
+let scanController = null,
+  assistantText = "",
+  assistantAnswer = null,
+  voiceRecognition = null;
 let purchase = {
   merchant: state.mode === "demo" ? "Starbucks" : "",
   amount: 100,
@@ -135,12 +159,18 @@ const availableOffers = () =>
   );
 const remainingBenefits = () =>
   state.benefits
-    .filter((b) => belongs(b) && b.endDate >= today())
+    .filter(
+      (b) =>
+        belongs(b) &&
+        (!b.startDate || b.startDate <= today()) &&
+        b.endDate >= today(),
+    )
     .reduce((n, b) => n + Math.max(0, b.amount - b.used), 0);
 const badge = (text, kind = "") =>
   `<span class="badge ${kind}">${esc(text)}</span>`;
 function commit(next, message) {
   try {
+    next = renewMonthlyBenefits(next);
     validateState(next);
     if (conflict || localStorage.getItem(STORAGE_KEY) !== lastRaw) {
       conflict = true;
@@ -193,7 +223,7 @@ function dueItems() {
         id: o.id,
       })),
     ...state.bonuses
-      .filter((b) => belongs(b) && b.spent < b.target)
+      .filter((b) => belongs(b) && !b.receivedDate && b.spent < b.target)
       .map((b) => ({
         date: b.deadline,
         title: "Welcome bonus",
@@ -202,13 +232,36 @@ function dueItems() {
         id: b.id,
       })),
     ...state.benefits
-      .filter((b) => belongs(b) && b.used < b.amount)
+      .filter(
+        (b) =>
+          belongs(b) &&
+          (!b.startDate || b.startDate <= today()) &&
+          b.used < b.amount,
+      )
       .map((b) => ({
         date: b.endDate,
         title: b.title,
         detail: `${money(b.amount - b.used)} remaining`,
         type: "benefit",
         id: b.id,
+      })),
+    ...(state.subscriptions || [])
+      .filter((s) => belongs(s) && s.active)
+      .map((s) => ({
+        date: s.nextDate,
+        title: s.name,
+        detail: `${cardName(s.cardId)} · ${money(s.amount)} scheduled`,
+        type: "subscription",
+        id: s.id,
+      })),
+    ...visibleCards()
+      .filter((c) => c.anniversary)
+      .map((c) => ({
+        date: nextAnniversary(c.anniversary),
+        title: "Card anniversary",
+        detail: `${ownerName(c.ownerId)} · ${c.name}`,
+        type: "card",
+        id: c.id,
       })),
     ...visibleCards()
       .filter((c) => c.renewalDate)
@@ -230,6 +283,8 @@ function render() {
       "compare",
       "wallet",
       "offers",
+      "benefits",
+      "assistant",
       "bonuses",
       "activity",
       "settings",
@@ -238,16 +293,18 @@ function render() {
     route = "overview";
   const nav = [
     ["overview", "grid", "Overview"],
-    ["compare", "spark", "Find the best card"],
+    ["benefits", "gift", "Benefits"],
+    ["assistant", "spark", "Ask Cardwise"],
+    ["compare", "search", "Find the best card"],
     ["wallet", "wallet", "My wallet"],
-    ["offers", "tag", "Offers & benefits"],
-    ["bonuses", "gift", "Welcome bonuses"],
+    ["offers", "tag", "Offers"],
+    ["bonuses", "gift", "Welcome offers"],
     ["activity", "activity", "Activity"],
   ];
   $("#app").innerHTML =
     `<aside class="sidebar"><a href="#overview" class="brand"><img src="./icon.svg" alt="" width="36" height="36"><span>cardwise<span class="brand-dot">.</span></span></a><div class="workspace-label">YOUR EVERYDAY ADVANTAGE</div><nav aria-label="Main navigation">${nav.map(([id, i, l]) => `<a href="#${id}" class="nav-link ${route === id ? "active" : ""}" ${route === id ? 'aria-current="page"' : ""}>${icon(i)}<span>${l}</span>${id === "offers" && availableOffers().length ? `<span class="nav-count">${availableOffers().length}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-bottom"><div class="privacy-card">${icon("shield")}<strong>Your wallet. Your business.</strong><p>Saved on this browser.<br>No bank connection required.</p></div><a href="#settings" class="nav-link ${route === "settings" ? "active" : ""}">${icon("settings")}<span>Data & settings</span></a><button class="nav-link" data-action="help">${icon("info")}<span>How Cardwise works</span></button><div class="sidebar-foot">A little more from every card.</div></div></aside>
   <div class="page-shell"><header class="topbar"><div class="breadcrumb">My workspace <span>/</span> <strong>${esc(nav.find((x) => x[0] === route)?.[2] || "Data & settings")}</strong></div><div class="topbar-right"><span class="local-badge">${icon("shield")} On this device</span><button class="icon-button mobile-settings" data-action="settings" aria-label="Data and settings">${icon("settings")}</button><button class="icon-button" data-action="reminders" aria-label="View upcoming deadlines">${icon("bell")}${dueItems().length ? '<span class="notification-dot"></span>' : ""}</button><div class="owner-control">${icon("users")}<label class="sr-only" for="owner-filter">Filter by cardholder</label><select id="owner-filter"><option value="">All cardholders</option>${state.owners.map((o) => `<option value="${esc(o.id)}" ${ownerFilter === o.id ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></div></div></header>
-  <main id="main" tabindex="-1">${storageWarning ? `<div class="notice warning">${icon("info")}<span>${esc(storageWarning)}</span><button class="text-button" data-action="reload">Reload</button></div>` : ""}${state.mode === "demo" ? `<div class="demo-banner"><span>${icon("spark")} <strong>Take it for a spin.</strong> This is a fictional demo wallet, not live offers.</span><button class="text-button" data-action="start-wallet">Create my wallet</button></div>` : ""}${{ overview: overviewView, compare: compareView, wallet: walletView, offers: offersView, bonuses: bonusesView, activity: activityView, settings: settingsView }[route]()}</main><footer class="page-footer"><span>Cardwise · Make every card count.</span><span>USD estimates · Verify issuer terms before spending <button data-action="help" class="text-button">About</button></span></footer></div>`;
+  <main id="main" tabindex="-1">${storageWarning ? `<div class="notice warning">${icon("info")}<span>${esc(storageWarning)}</span><button class="text-button" data-action="reload">Reload</button></div>` : ""}${state.mode === "demo" ? `<div class="demo-banner"><span>${icon("spark")} <strong>Take it for a spin.</strong> This is a fictional demo wallet, not live offers.</span><button class="text-button" data-action="start-wallet">Create my wallet</button></div>` : ""}${{ overview: overviewView, compare: compareView, wallet: walletView, offers: offersView, benefits: benefitsView, assistant: assistantView, bonuses: bonusesView, activity: activityView, settings: settingsView }[route]()}</main><footer class="page-footer"><span>Cardwise · Make every card count.</span><span>USD estimates · Verify issuer terms before spending <button data-action="help" class="text-button">About</button></span></footer></div>`;
 }
 function heading(kicker, title, description, action = "") {
   return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
@@ -276,15 +333,19 @@ function purchaseForm(compact = false) {
 function overviewView() {
   const active = availableOffers(),
     bonuses = state.bonuses.filter(
-      (b) => belongs(b) && b.spent < b.target && b.deadline >= today(),
+      (b) =>
+        belongs(b) &&
+        !b.receivedDate &&
+        b.spent < b.target &&
+        b.deadline >= today(),
     ),
     confirmed = state.transactions
       .filter(belongs)
       .reduce((s, t) => s + (t.confirmedReward ?? 0), 0),
     dues = dueItems().slice(0, 4);
-  return `${heading("LESS GUESSWORK. MORE REWARDS.", "Make every card count.", "The right card, the right offer, a little more back in your pocket.", `<button class="btn secondary" data-action="add-offer">${icon("plus")} Add an offer</button>`)}
+  return `${heading("LESS GUESSWORK. MORE REWARDS.", "Make every card count.", "The right card, the right offer, a little more back in your pocket.", `<button class="btn secondary" data-action="scan-benefit">${icon("upload")} Add a screenshot</button>`)}
  <section class="purchase-panel"><div class="panel-title"><div class="round-icon">${icon("spark")}</div><div><h2>What’s your next purchase?</h2><p>We’ll find the best match in your wallet.</p></div><span class="mini-label">SMARTER SPENDING STARTS HERE</span></div>${purchaseForm(true)}</section>
- <div class="stats-grid"><a class="stat-card" href="#wallet"><div class="stat-label">Cards in your wallet ${icon("wallet")}</div><strong>${visibleCards().length}<span> cards</span></strong><div class="stat-foot">Across ${ownerFilter ? 1 : state.owners.length} cardholders ${icon("chevron")}</div></a><a class="stat-card" href="#offers"><div class="stat-label">Offers to explore ${icon("tag")}</div><strong>${active.length}<span> offers</span></strong><div class="stat-foot">${active.filter((o) => o.activated && o.verified).length} activated & confirmed ${icon("chevron")}</div></a><a class="stat-card" href="#offers" data-action="view-benefits"><div class="stat-label">Benefits remaining ${icon("gift")}</div><strong>${shortMoney(remainingBenefits())}</strong><div class="stat-foot">In your current benefit periods ${icon("chevron")}</div></a><a class="stat-card" href="#activity"><div class="stat-label">Confirmed rewards ${icon("activity")}</div><strong>${money(confirmed)}</strong><div class="stat-foot">From rewards you’ve confirmed ${icon("chevron")}</div></a></div>
+ <div class="stats-grid"><a class="stat-card" href="#wallet"><div class="stat-label">Cards in your wallet ${icon("wallet")}</div><strong>${visibleCards().length}<span> cards</span></strong><div class="stat-foot">Across ${ownerFilter ? 1 : state.owners.length} cardholders ${icon("chevron")}</div></a><a class="stat-card" href="#offers"><div class="stat-label">Offers to explore ${icon("tag")}</div><strong>${active.length}<span> offers</span></strong><div class="stat-foot">${active.filter((o) => o.activated && o.verified).length} activated & confirmed ${icon("chevron")}</div></a><a class="stat-card" href="#benefits"><div class="stat-label">Benefits remaining ${icon("gift")}</div><strong>${shortMoney(remainingBenefits())}</strong><div class="stat-foot">In your current benefit periods ${icon("chevron")}</div></a><a class="stat-card" href="#activity"><div class="stat-label">Confirmed rewards ${icon("activity")}</div><strong>${money(confirmed)}</strong><div class="stat-foot">From rewards you’ve confirmed ${icon("chevron")}</div></a></div>
  <div class="overview-columns"><section class="section-card"><div class="section-header"><div><h2>A few things worth remembering</h2><p>Good rewards shouldn’t slip through the cracks.</p></div>${badge("COMING UP", "neutral")}</div>${dues.length ? `<div class="deadline-list">${dues.map((x) => `<button class="deadline-row" data-action="edit-${x.type}" data-id="${x.id}"><div class="deadline-icon">${icon(x.type === "bonus" ? "gift" : x.type === "card" ? "wallet" : "tag")}</div><div><strong>${esc(x.title)}</strong><span>${esc(x.detail)}</span></div><div class="deadline-date ${daysLeft(x.date) <= 7 ? "soon" : ""}"><strong>${daysLeft(x.date) === 0 ? "Today" : `${daysLeft(x.date)} days`}</strong><span>${fmtDate(x.date)}</span></div>${icon("chevron")}</button>`).join("")}</div>` : empty("You’re all caught up", "Add an offer, benefit or welcome bonus to see its deadline here.", "add-offer", "Add an offer")}</section>
  <section class="insight-card"><span class="eyebrow">THE BIGGER PICTURE</span><div class="stacked-cards"><div class="decor-card back"><span>cardwise</span><i></i></div><div class="decor-card front"><span>EVERYDAY POSSIBILITIES</span><div>${icon("spark")}</div><strong>A smarter wallet.</strong><small>LESS EFFORT. MORE VALUE.</small></div></div><h2>${bonuses.length ? "Keep your welcome bonus in reach." : "Your next good decision starts here."}</h2><p>${bonuses.length ? `${bonuses.length} welcome ${bonuses.length === 1 ? "bonus is" : "bonuses are"} in progress. Track the spend you already planned, without losing sight of the deadline.` : "Add your cards once, then compare them every time you shop. No sign-up or bank login needed."}</p><a class="btn light" href="#${bonuses.length ? "bonuses" : "wallet"}">${bonuses.length ? "See welcome bonuses" : "Explore your wallet"}</a></section></div>
  <div class="bottom-note">${icon("shield")} Your data stays in this browser. Export a backup whenever you need one. <a href="#settings">Manage your data</a></div>`;
@@ -334,7 +395,7 @@ function walletView() {
       ? `<div class="wallet-grid">${cards
           .map(
             (c) =>
-              `<article class="wallet-item"><div class="credit-card ${esc(c.color)}"><div class="credit-card-top"><span>${esc(c.issuer || "YOUR CARD")}</span>${icon("wallet")}</div><div class="chip"></div><h2>${esc(c.name)}</h2><div class="credit-card-bottom"><span>${esc(ownerName(c.ownerId))}</span><span>CARDWISE</span></div></div><div class="wallet-card-info"><div><span>Base reward estimate</span><strong>${c.rateConfirmed ? `${c.baseRate}%` : "Not confirmed"}</strong></div><div><span>Annual fee</span><strong>${c.annualFee === null ? "Not entered" : money(c.annualFee)}</strong></div></div><div class="wallet-tags">${Object.entries(
+              `<article class="wallet-item"><div class="credit-card ${esc(c.color)}"><div class="credit-card-top"><span>${esc(c.issuer || "YOUR CARD")}</span>${icon("wallet")}</div><div class="chip"></div><h2>${esc(c.name)}</h2><div class="credit-card-bottom"><span>${esc(ownerName(c.ownerId))}</span><span>CARDWISE</span></div></div><div class="wallet-card-info"><div><span>Base reward estimate</span><strong>${c.rateConfirmed ? `${c.baseRate}%` : "Not confirmed"}</strong></div><div><span>Annual fee</span><strong>${c.annualFee === null ? "Not entered" : money(c.annualFee)}</strong></div>${c.anniversary ? `<div><span>Card anniversary</span><strong>${esc(new Date(`2000-${c.anniversary}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}</strong></div>` : ""}</div><div class="wallet-tags">${Object.entries(
                 c.rates,
               )
                 .slice(0, 2)
@@ -371,7 +432,6 @@ function offersView() {
   const tabs = [
     ["offers", "Merchant offers", state.offers.filter(belongs).length],
     ["rules", "Category rewards", state.rules.filter(belongs).length],
-    ["benefits", "Card benefits", state.benefits.filter(belongs).length],
   ];
   return `${heading("LITTLE PERKS. REAL POSSIBILITIES.", "More from the cards you have.", "Keep your offers, category rewards and benefits within reach.", `<button class="btn primary" data-action="add-${offerTab === "offers" ? "offer" : offerTab === "rules" ? "rule" : "benefit"}">${icon("plus")} Add ${offerTab === "offers" ? "an offer" : offerTab === "rules" ? "a category" : "a benefit"}</button>`)}<div class="tabs" role="tablist" aria-label="Offer types">${tabs.map(([id, l, n]) => `<button role="tab" aria-selected="${offerTab === id}" class="${offerTab === id ? "selected" : ""}" data-action="offer-tab" data-id="${id}">${l}<span>${n}</span></button>`).join("")}</div>${offerTab === "offers" ? merchantOffersView() : offerTab === "rules" ? rulesView() : benefitsView()}`;
 }
@@ -419,28 +479,88 @@ function rulesView() {
   const items = state.rules.filter(belongs);
   return `<div class="notice">${icon("info")}<span>Enter the <strong>total</strong> reward rate, including base rewards. Categories are not fetched automatically. The remaining spend cap is shared across any categories represented by a single rule; use “All categories” only when truly eligible.</span></div>${items.length ? `<div class="feature-grid">${items.map((r) => `<article class="section-card feature-card"><div class="section-header"><div class="round-icon">${icon("spark")}</div>${badge(r.endDate < today() ? "Expired" : !r.activated ? "Activate first" : !r.verified ? "Confirm terms" : "Active", r.endDate < today() ? "neutral" : !r.activated || !r.verified ? "amber" : "green")}</div><h2>${esc(r.title)}</h2><p>${esc(cardName(r.cardId))} · ${esc(ownerName(cardFor(r.cardId)?.ownerId))}</p><div class="big-number">${r.rate}%<span> total reward rate</span></div><p>${r.category === "all" ? "All categories" : CATEGORIES[r.category]}</p>${r.limit !== null ? `<div class="progress"><div style="width:${pct(r.spent, r.limit)}%"></div></div><div class="progress-caption"><span>${money(Math.max(0, r.limit - r.spent))} spend remaining</span><span>${money(r.limit)} cap</span></div>` : '<p class="muted">No spending cap entered</p>'}<p class="small muted">Ends ${fmtDate(r.endDate)} · ${r.channels.map((c) => CHANNELS[c]).join(", ")}</p><button class="btn secondary full" data-action="edit-rule" data-id="${r.id}">Manage category</button></article>`).join("")}</div>` : empty("Put your rotating categories to work", "Track an activated category, its total rate, expiration and remaining spending cap.", "add-rule", "Add a category")}`;
 }
+function benefitCard(b) {
+  const credits = b.credits || [],
+    baseline = round(b.used - credits.reduce((n, c) => n + c.amount, 0));
+  return `<article class="section-card feature-card benefit-record"><div class="section-header"><div><span class="eyebrow">${esc(ownerName(cardFor(b.cardId)?.ownerId))} · ${esc(cardName(b.cardId))}</span><h2>${esc(b.title)}</h2></div>${badge(b.used >= b.amount ? "Used" : b.endDate < today() ? "Period ended" : "Available", b.used >= b.amount ? "green" : b.endDate < today() ? "neutral" : "blue")}</div><div class="benefit-values"><div><span>Allowance</span><strong>${money(b.amount)}</strong></div><div><span>Used</span><strong>${money(b.used)}</strong></div><div><span>Remaining</span><strong>${money(b.amount - b.used)}</strong></div></div><div class="progress"><div style="width:${pct(b.used, b.amount)}%"></div></div><p class="small muted">${esc(b.period)} · ends ${fmtDate(b.endDate)}${b.cadence === "monthly" ? ` · ${b.renew ? "Repeats monthly" : "Repeating stopped"}` : ""}</p><div class="button-row"><button class="btn secondary" data-action="edit-benefit" data-id="${b.id}">Edit</button><button class="btn primary" data-action="use-benefit" data-id="${b.id}" ${b.used >= b.amount ? "disabled" : ""}>Record credit</button></div>${credits.length || baseline ? `<details class="credit-history"><summary>Credit history (${credits.length}${baseline ? " + opening balance" : ""})</summary>${baseline ? `<p class="small muted">Previously recorded: ${money(baseline)}</p>` : ""}${credits.map((c) => `<div class="credit-row"><div><strong>${money(c.amount)}</strong><span>${fmtDate(c.date)}${c.note ? ` · ${esc(c.note)}` : ""}</span></div><button class="text-button" data-action="undo-benefit-credit" data-id="${b.id}" data-credit="${c.id}">Undo</button></div>`).join("")}</details>` : ""}</article>`;
+}
 function benefitsView() {
-  const items = state.benefits.filter(belongs);
-  return `<div class="notice">${icon("info")}<span>Benefits are a manual checklist. They are <strong>not included</strong> in purchase recommendations. Enter each benefit period separately, and record only reimbursements you actually receive.</span></div>${items.length ? `<div class="feature-grid">${items.map((b) => `<article class="section-card feature-card"><div class="section-header"><div class="round-icon">${icon("gift")}</div>${badge(b.endDate < today() ? "Period ended" : b.used >= b.amount ? "Fully used" : "Available", b.endDate < today() || b.used >= b.amount ? "neutral" : "green")}</div><h2>${esc(b.title)}</h2><p>${esc(cardName(b.cardId))} · ${esc(ownerName(cardFor(b.cardId)?.ownerId))}</p><div class="big-number">${money(Math.max(0, b.amount - b.used))}<span> remaining</span></div><div class="progress"><div style="width:${pct(b.used, b.amount)}%"></div></div><div class="progress-caption"><span>${money(b.used)} used</span><span>${money(b.amount)} total</span></div><p class="small muted">${esc(b.period)} · ends ${fmtDate(b.endDate)}</p><div class="button-row"><button class="btn secondary" data-action="edit-benefit" data-id="${b.id}">Edit benefit</button><button class="btn primary" data-action="use-benefit" data-id="${b.id}" ${b.used >= b.amount || b.endDate < today() ? "disabled" : ""}>Record credit</button></div></article>`).join("")}</div>` : empty("Don’t leave a benefit behind", "Track statement credits and allowances for each benefit period.", "add-benefit", "Add a benefit")}`;
+  const totals = monthlyTotals(state, benefitMonth, ownerFilter),
+    other = state.benefits.filter((b) => belongs(b) && b.cadence !== "monthly");
+  return `${heading("LESS TO REMEMBER", "Your benefits. One clear month.", "Add a screenshot, confirm the card, and keep track of what’s left.", `<div class="button-row"><button class="btn secondary" data-action="add-benefit">${icon("plus")} Add manually</button><button class="btn primary" data-action="scan-benefit">${icon("upload")} Add screenshot</button></div>`)}<div class="tabs" role="tablist" aria-label="Tracking type">${[
+    ["monthly", "Monthly benefits"],
+    ["other", "Other benefits"],
+    ["subscriptions", "Subscriptions"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button role="tab" aria-selected="${benefitTab === id}" class="${benefitTab === id ? "selected" : ""}" data-action="benefit-tab" data-id="${id}">${label}</button>`,
+    )
+    .join(
+      "",
+    )}</div>${benefitTab === "subscriptions" ? subscriptionsView() : benefitTab === "other" ? `<p class="muted">Annual, one-time and existing custom periods stay here.</p>${other.length ? `<div class="feature-grid">${other.map(benefitCard).join("")}</div>` : empty("No other benefits yet", "Add a benefit and choose “One-time / custom period”.", "add-benefit", "Add a benefit")}` : `<div class="month-toolbar"><button class="btn secondary" data-action="previous-month" aria-label="Previous month">Previous</button><label><span class="sr-only">Benefit month</span><input type="month" id="benefit-month" value="${benefitMonth}" max="${today().slice(0, 7)}" min="1900-01" aria-label="Benefit month"></label><button class="btn secondary" data-action="next-month" ${benefitMonth >= today().slice(0, 7) ? "disabled" : ""} aria-label="Next month">Next</button><button class="text-button" data-action="current-month">This month</button></div><div class="stats-grid three"><div class="stat-card"><span class="stat-label">${esc(monthLabel(benefitMonth))} allowance</span><strong>${money(totals.allowance)}</strong></div><div class="stat-card"><span class="stat-label">Credits received</span><strong>${money(totals.used)}</strong></div><div class="stat-card"><span class="stat-label">${benefitMonth < today().slice(0, 7) ? "Unrecorded allowance" : "Still available"}</span><strong>${money(totals.remaining)}</strong></div></div>${totals.items.length ? `<div class="feature-grid">${totals.items.map(benefitCard).join("")}</div>` : empty("Nothing tracked for this month yet", "Add a monthly benefit once. New months start with a fresh allowance; past months keep their history.", "scan-benefit", "Add a screenshot")}<div class="bottom-note">${icon("info")} Monthly allowances refresh when you open the app. Unused amounts do not roll over. Record only credits actually received.</div>`}`;
+}
+function subscriptionsView() {
+  const items = (state.subscriptions || [])
+    .filter(belongs)
+    .sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+  return `<div class="section-heading-inline"><p>Keep the billing date and card together. Nothing is charged automatically.</p><button class="btn primary" data-action="add-subscription">${icon("plus")} Add subscription</button></div>${
+    items.length
+      ? `<div class="feature-grid">${items
+          .map(
+            (s) =>
+              `<article class="section-card feature-card"><div class="section-header"><h2>${esc(s.name)}</h2>${badge(!s.active ? "Paused" : s.nextDate < today() ? "Check payment" : daysLeft(s.nextDate) <= 7 ? "Due soon" : "Scheduled", s.active && daysLeft(s.nextDate) <= 7 ? "amber" : "neutral")}</div><p>${esc(cardName(s.cardId))} · ${esc(ownerName(cardFor(s.cardId)?.ownerId))}</p><div class="big-number">${money(s.amount)}<span> / ${{ monthly: "month", semiannual: "6 months", annual: "year" }[s.frequency]}</span></div><p>Next charge: <strong>${fmtDate(s.nextDate)}</strong></p><div class="button-row"><button class="btn secondary" data-action="edit-subscription" data-id="${s.id}">Edit</button><button class="btn primary" data-action="pay-subscription" data-id="${s.id}" ${!s.active ? "disabled" : ""}>Record payment</button></div>${
+                s.payments.length
+                  ? `<details class="credit-history"><summary>Payment history (${s.payments.length})</summary>${[
+                      ...s.payments,
+                    ]
+                      .reverse()
+                      .map(
+                        (p) =>
+                          `<p class="small">${fmtDate(p.date)} · ${money(p.amount)}</p>`,
+                      )
+                      .join(
+                        "",
+                      )}<button class="text-button" data-action="undo-subscription" data-id="${s.id}">Undo last payment</button></details>`
+                  : ""
+              }</article>`,
+          )
+          .join("")}</div>`
+      : empty(
+          "Subscriptions, without the surprises",
+          "Track YouTube, Netflix or any recurring bill. Choose monthly, every six months, or yearly.",
+          "add-subscription",
+          "Add a subscription",
+        )
+  }`;
 }
 function bonusesView() {
   const items = state.bonuses.filter(belongs);
-  return `${heading("A GOOD START DESERVES A GOOD FINISH", "Welcome bonuses, on track.", "Track qualifying purchases, remaining spend and the deadline.", `<button class="btn primary" data-action="add-bonus">${icon("plus")} Track a bonus</button>`)}${
+  return `${heading("FROM FIRST PURCHASE TO REWARD", "Welcome offers, on track.", "Track the spend, the deadline, and when the reward actually arrives.", `<button class="btn primary" data-action="add-bonus">${icon("plus")} Track a welcome offer</button>`)}${
     items.length
       ? `<div class="feature-grid">${items
           .map((b) => {
             const remaining = Math.max(0, b.target - b.spent),
               days = daysLeft(b.deadline);
-            return `<article class="section-card feature-card bonus-card"><div class="section-header"><div class="round-icon">${icon("gift")}</div>${badge(remaining === 0 ? "Spend target met" : days < 0 ? "Deadline passed" : `${days} days left`, remaining === 0 ? "green" : days <= 14 ? "amber" : "blue")}</div><div class="eyebrow">${esc(ownerName(cardFor(b.cardId)?.ownerId))}’S ${esc(cardName(b.cardId))}</div><h2>${esc(b.reward)}</h2><p>${money(b.target)} qualifying spend by ${fmtDate(b.deadline)}</p><div class="bonus-progress-value"><strong>${money(b.spent)}</strong><span> / ${money(b.target)}</span></div><div class="progress"><div style="width:${pct(b.spent, b.target)}%"></div></div><div class="progress-caption"><strong>${money(remaining)} to go</strong><span>${Math.floor(pct(b.spent, b.target))}% complete</span></div><div class="bonus-guidance">${remaining === 0 ? "Spending target reached. Confirm qualification and reward posting with your issuer." : days < 0 ? "The deadline has passed. Check the final qualifying spend with your issuer." : `About ${money(remaining / Math.max(1, Math.ceil((days + 1) / 7)))} per week to meet your target. Only count spending you already planned.`}</div><div class="button-row"><button class="btn secondary" data-action="edit-bonus" data-id="${b.id}">Edit bonus</button><button class="btn primary" data-action="add-spend" data-id="${b.id}">Update spend</button></div></article>`;
+            return `<article class="section-card feature-card bonus-card"><div class="section-header"><div class="round-icon">${icon("gift")}</div>${badge(b.receivedDate ? "Reward received" : remaining === 0 ? "Awaiting reward" : days < 0 ? "Deadline passed" : `${days} days left`, b.receivedDate ? "green" : remaining === 0 ? "blue" : days <= 14 ? "amber" : "neutral")}</div><div class="eyebrow">${esc(ownerName(cardFor(b.cardId)?.ownerId))} · ${esc(cardName(b.cardId))}</div><h2>${esc(b.reward)}</h2><p>${money(b.target)} qualifying spend by ${fmtDate(b.deadline)}</p><div class="bonus-progress-value"><strong>${money(b.spent)}</strong><span> / ${money(b.target)}</span></div><div class="progress"><div style="width:${pct(b.spent, b.target)}%"></div></div><div class="progress-caption"><strong>${money(remaining)} to go</strong><span>${Math.floor(pct(b.spent, b.target))}% complete</span></div><div class="bonus-guidance">${b.receivedDate ? `Reward received on ${fmtDate(b.receivedDate)}.` : remaining === 0 ? "Spend target met. Confirm qualification and reward posting with your issuer." : days < 0 ? "Deadline passed. Check your final qualifying spend." : `About ${money(remaining / Math.max(1, Math.ceil((days + 1) / 7)))} per week. Count only purchases you already planned.`}</div><div class="button-row"><button class="btn secondary" data-action="edit-bonus" data-id="${b.id}">Edit offer</button>${!b.receivedDate ? `<button class="btn primary" data-action="${remaining === 0 ? "receive-bonus" : "add-spend"}" data-id="${b.id}">${remaining === 0 ? "Mark reward received" : "Update spend"}</button>` : ""}</div></article>`;
           })
           .join("")}</div>`
       : empty(
-          "Give your next bonus a clear finish line",
-          "Enter the welcome offer you actually received. Your purchase log can update qualifying spend.",
+          "Keep your welcome offer in sight",
+          "Use the exact offer and spending deadline from your account.",
           "add-bonus",
-          "Track a bonus",
+          "Track a welcome offer",
         )
-  }<div class="bottom-note">${icon("info")} Annual fees, interest, returns and cash-equivalent transactions may not qualify. Check your offer’s exact terms.</div>`;
+  }`;
+}
+function assistantView() {
+  const a = assistantAnswer,
+    results =
+      a?.amount > 0
+        ? recommend(state, { ...a, date: today(), ownerId: ownerFilter })
+        : [],
+    top = results[0];
+  return `${heading("YOUR WALLET, IN PLAIN ENGLISH", "What are you planning?", "Tell Cardwise what you’re buying. We’ll compare the cards you already have.")}<section class="section-card assistant-panel"><form id="assistant-form"><label for="assistant-request">Your purchase</label><textarea id="assistant-request" name="request" rows="3" maxlength="1000" required placeholder="I’m booking a $500 flight with United.">${esc(assistantText)}</textarea><div class="button-row"><button type="button" class="btn secondary" data-action="voice-input">${icon("activity")} Speak</button><button class="btn primary">Compare my cards</button></div><p id="voice-status" class="small muted" role="status"></p></form><div class="quick-prompts">${["A $500 United flight", "Spend $100 at Starbucks", "Spend $80 on groceries"].map((t) => `<button class="prompt-chip" data-action="assistant-example" data-text="${esc(t)}">${t}</button>`).join("")}</div></section>${a ? (!a.amount ? `<div class="notice">${icon("info")} Include the amount, such as “a $500 flight”, so the comparison is meaningful.</div>` : !top ? empty("Add your cards first", "Confirm the reward rates in your wallet, then compare a purchase.", "add-card", "Add a card") : `<section class="section-card assistant-answer"><div class="eyebrow">BASED ON YOUR SAVED WALLET</div><h2>For ${esc(a.merchant || "this purchase")}, consider ${esc(top.card.name)}.</h2><p>${esc(ownerName(top.card.ownerId))}’s card has the highest recorded estimate: <strong>${money(top.total)}</strong> on ${money(a.amount)}. That includes ${money(top.baseReward)} in card rewards${top.offer ? ` and ${money(top.offerReward)} from an eligible saved offer` : ""}.</p>${top.bonus ? `<p>It can also move you toward ${esc(top.bonus.reward)} if this purchase qualifies.</p>` : ""}${a.needsMerchant ? '<p class="small muted">Name the airline or merchant to check merchant-specific offers. The broad category alone may miss a better match.</p>' : ""}<p class="small muted">Assumed category: ${CATEGORIES[a.category]}. Method: ${CHANNELS[a.channel]}. Airline-specific and portal rates must be saved in your wallet; this is not live fare or benefit research.</p><div class="button-row"><button class="btn primary" data-action="assistant-details">Review all cards & assumptions</button><button class="btn secondary" data-action="speak-answer">Read answer aloud</button></div></section>`) : ""}<div class="bottom-note">${icon("shield")} Free wallet-based recommendations, not ChatGPT or a multi-model answer. Your browser may process voice online; your wallet is not sent to a model.</div>`;
 }
 function activityView() {
   const items = state.transactions.filter(belongs),
@@ -470,6 +590,8 @@ function modal(title, body, context = null) {
   if (!$("#modal").open) $("#modal").showModal();
 }
 function closeModal() {
+  scanController?.abort();
+  scanController = null;
   $("#modal").close();
   dialogContext = null;
   lastFocus?.focus?.();
@@ -546,7 +668,7 @@ function editCard(id, presetId) {
         ["silver", "Silver"],
       ],
       c.color,
-    )}${numField("Annual fee ($, optional)", "annualFee", c.annualFee ?? "")}${field("Next renewal (optional)", "renewalDate", c.renewalDate, "date")}</div><h3 class="form-section-title">Reward assumptions</h3><p class="field-help">Enter cash-equivalent percentages, not point multipliers. Example: 3 points per dollar × 1 cent per point = 3%. Leave a category blank to use the base rate. Only standard direct/online purchases use these category rates; reloads use the base rate.</p><div class="form-grid">${numField("Base reward rate (%)", "baseRate", c.baseRate, 'required max="100"')}${Object.entries(
+    )}${numField("Annual fee ($, optional)", "annualFee", c.annualFee ?? "")}${field("Next renewal (optional)", "renewalDate", c.renewalDate, "date")}${field("Card anniversary (MM-DD, optional)", "anniversary", c.anniversary || "", "text", 'placeholder="04-16" pattern="[0-9]{2}-[0-9]{2}"')}</div><h3 class="form-section-title">Reward assumptions</h3><p class="field-help">Enter cash-equivalent percentages, not point multipliers. Example: 3 points per dollar × 1 cent per point = 3%. Leave a category blank to use the base rate. Only standard direct/online purchases use these category rates; reloads use the base rate.</p><div class="form-grid">${numField("Base reward rate (%)", "baseRate", c.baseRate, 'required max="100"')}${Object.entries(
       CATEGORIES,
     )
       .filter(([k]) => k !== "other")
@@ -645,26 +767,79 @@ function editBonus(id) {
   };
   modal(
     id ? "Manage welcome bonus" : "Track a welcome bonus",
-    `<form id="bonus-form">${cardSelect(b.cardId)}${field("Reward you were offered", "reward", b.reward, "text", 'required maxlength="200" placeholder="e.g. 60,000 points or $200"')}<div class="form-grid">${numField("Qualifying spend required ($)", "target", b.target, 'required min="0.01"')}${numField("Qualifying spend so far ($)", "spent", b.spent, "required")}${field("Spending deadline", "deadline", b.deadline, "date", "required")}</div><p class="field-help">Use the exact deadline and offer from your account. Log eligible purchases to update progress, or update the total manually. One unfinished bonus per card is supported.</p>${commonNotes(b)}${formFooter("Save bonus", id, "bonus")}</form>`,
+    `<form id="bonus-form">${cardSelect(b.cardId)}${field("Reward you were offered", "reward", b.reward, "text", 'required maxlength="200" placeholder="e.g. 60,000 points or $200"')}<div class="form-grid">${numField("Qualifying spend required ($)", "target", b.target, 'required min="0.01"')}${numField("Qualifying spend so far ($)", "spent", b.spent, "required")}${field("Spending deadline", "deadline", b.deadline, "date", "required")}${field("Account opened (optional)", "openedDate", b.openedDate || "", "date")}${field("Reward received (optional)", "receivedDate", b.receivedDate || "", "date", 'max="' + today() + '"')}</div><p class="field-help">Use the exact deadline and offer from your account. Log eligible purchases to update progress, or update the total manually. One unfinished bonus per card is supported.</p>${commonNotes(b)}${formFooter("Save bonus", id, "bonus")}</form>`,
     { type: "bonus", id },
   );
 }
-function editBenefit(id) {
+function editBenefit(id, draft = null) {
   if (!requireCard()) return;
   const b = state.benefits.find((x) => x.id === id) || {
-    cardId: visibleCards()[0]?.id || state.cards[0].id,
+    cardId: draft?.cardId || visibleCards()[0]?.id || state.cards[0].id,
     title: "",
     amount: "",
     used: 0,
-    endDate: dateAfter(30),
-    period: "Current period",
+    cadence: benefitTab === "other" ? "once" : "monthly",
+    month: benefitMonth,
+    ...monthBounds(benefitMonth),
+    period: monthLabel(benefitMonth),
     notes: "",
     source: "",
+    ...draft,
+  };
+  const monthly = b.cadence === "monthly";
+  modal(
+    id ? "Manage benefit" : "Save a benefit",
+    `<form id="benefit-form">${draft ? `<div class="notice compact">${icon("info")} Review the extracted text. ${draft.cardId ? "A matching card was found; confirm the cardholder." : draft.candidates?.length > 1 ? "Both cardholders may have this card. Choose the correct owner." : "No unique card match. Choose the card below."} Nothing is saved until you confirm.</div>` : ""}${cardSelect(b.cardId)}${field("Benefit name", "title", b.title, "text", 'required maxlength="200" placeholder="e.g. Monthly dining credit"')}<div class="form-grid">${numField("Allowance ($)", "amount", b.amount, 'required min="0.01"')}${numField("Already used ($)", "used", b.used, "required")}${select(
+      "Frequency",
+      "cadence",
+      [
+        ["monthly", "Every calendar month"],
+        ["once", "One-time / custom period"],
+      ],
+      monthly ? "monthly" : "once",
+    )}${`<div id="benefit-month-field" ${monthly ? "" : "hidden"}>${field("Benefit month", "month", b.month || benefitMonth, "month", (monthly ? "required" : "disabled") + ' max="' + today().slice(0, 7) + '"')}</div>`}</div><div id="custom-benefit-period" ${monthly ? "hidden" : ""}>${field("Period label", "period", b.period, "text", 'maxlength="80"')}${field("Period ends", "endDate", b.endDate, "date")}</div>${monthly && id ? `<p class="field-help">Editing this month does not change previous months. Future months copy the latest month’s allowance. ${b.renew ? "" : "Repeating is stopped; add a new benefit to restart."}</p>` : ""}<details><summary>Notes & source</summary>${field("Source URL (optional)", "source", b.source, "url", 'maxlength="2000"')}${commonNotes(b)}</details>${draft ? check("I checked the cardholder, amount, frequency and terms.", "confirmScreenshot", false) : ""}${formFooter("Save benefit", id, "benefit")}${id && monthly && b.renew ? `<button type="button" class="text-button danger" data-action="stop-renewal" data-id="${b.id}">Stop repeating after this month</button>` : ""}</form>`,
+    { type: "benefit", id, screenshot: !!draft },
+  );
+  if (draft && !draft.cardId) {
+    const sel = $('#benefit-form select[name="cardId"]');
+    sel.insertAdjacentHTML(
+      "afterbegin",
+      '<option value="" selected>Select the cardholder’s card</option>',
+    );
+    sel.required = true;
+  }
+}
+function editSubscription(id) {
+  if (!requireCard()) return;
+  const s = (state.subscriptions || []).find((x) => x.id === id) || {
+    cardId: visibleCards()[0]?.id || state.cards[0].id,
+    name: "",
+    amount: "",
+    frequency: "semiannual",
+    nextDate: today(),
+    active: true,
+    notes: "",
   };
   modal(
-    id ? "Manage card benefit" : "Track a card benefit",
-    `<form id="benefit-form">${cardSelect(b.cardId)}${field("Benefit name", "title", b.title, "text", 'required maxlength="200" placeholder="e.g. Dining statement credit"')}<div class="form-grid">${numField("Total allowance for this period ($)", "amount", b.amount, "required")}${numField("Credit already received ($)", "used", b.used, "required")}${field("Period label", "period", b.period, "text", 'required maxlength="80" placeholder="e.g. December 2026"')}${field("Period ends", "endDate", b.endDate, "date", "required")}</div>${field("Source URL (optional)", "source", b.source, "url", 'maxlength="2000"')}${sourceLink(b.source)}${commonNotes(b)}<p class="field-help">Create a new record for the next period. Benefits are not automatically applied to purchase recommendations.</p>${formFooter("Save benefit", id, "benefit")}</form>`,
-    { type: "benefit", id },
+    id ? "Edit subscription" : "Track a subscription",
+    `<form id="subscription-form">${field("Service", "name", s.name, "text", 'required maxlength="120" placeholder="e.g. YouTube or Netflix"')}${cardSelect(s.cardId)}<div class="form-grid">${numField("Charge amount ($)", "amount", s.amount, "required")}${select(
+      "Billing frequency",
+      "frequency",
+      [
+        ["monthly", "Every month"],
+        ["semiannual", "Every six months"],
+        ["annual", "Every year"],
+      ],
+      s.frequency,
+    )}${field("Next billing date", "nextDate", s.nextDate, "date", "required")}</div>${check("Subscription is active", "active", s.active)}${commonNotes(s)}<p class="field-help">Use the billing date on your actual subscription. Recording a payment moves this date forward by one billing period.</p>${formFooter("Save subscription", id, "subscription")}</form>`,
+    { id },
+  );
+}
+function screenshotImport() {
+  if (!requireCard()) return;
+  modal(
+    "Add a benefit screenshot",
+    `<div class="scan-intro"><div class="round-icon">${icon("upload")}</div><h3>One screenshot. Less typing.</h3><p>Choose a clear screenshot of one benefit, with the card name visible if possible.</p></div><label class="file-drop">Choose screenshot<input id="benefit-screenshot" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose benefit screenshot"></label><p id="scan-status" role="status" class="small muted">PNG, JPG or WebP · English text · up to 12 MB</p><p class="field-help">Text recognition runs on this device. The image is not uploaded or stored. You review the suggested card and details before saving.</p><details><summary>Paste text instead</summary><form id="screenshot-text-form">${textArea("Benefit text", "text", "")}<button class="btn secondary">Review extracted details</button></form></details>`,
   );
 }
 function logPurchase(id) {
@@ -732,6 +907,8 @@ function showReminders() {
 }
 
 window.addEventListener("hashchange", () => {
+  voiceRecognition?.stop();
+  window.speechSynthesis?.cancel();
   route = location.hash.slice(1) || "overview";
   render();
   window.scrollTo({ top: 0 });
@@ -745,7 +922,57 @@ window.addEventListener("storage", (e) => {
     render();
   }
 });
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
+  if (e.target.id === "benefit-month") {
+    const value = e.target.value;
+    if (value && value <= today().slice(0, 7)) {
+      benefitMonth = value;
+      render();
+    }
+    return;
+  }
+  if (e.target.name === "cadence" && $("#benefit-form")) {
+    const monthly = e.target.value === "monthly";
+    $("#custom-benefit-period").hidden = monthly;
+    $("#benefit-month-field").hidden = !monthly;
+    const monthInput = $('#benefit-form input[name="month"]');
+    monthInput.disabled = !monthly;
+    monthInput.required = monthly;
+  }
+  if (e.target.id === "benefit-screenshot") {
+    const file = e.target.files[0];
+    if (!file) return;
+    scanController?.abort();
+    const controller = new AbortController();
+    scanController = controller;
+    e.target.disabled = true;
+    $("#scan-status").textContent = "Reading on this device…";
+    try {
+      const text = await readScreenshot(
+        file,
+        (message) => {
+          if (!controller.signal.aborted && $("#scan-status"))
+            $("#scan-status").textContent = message;
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        if (!text.trim())
+          throw new Error(
+            "No readable text. Try a clearer screenshot or paste the text.",
+          );
+        scanController = null;
+        editBenefit(null, parseBenefitText(text, state.cards));
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && $("#scan-status")) {
+        $("#scan-status").textContent = error.message;
+        $("#benefit-screenshot").disabled = false;
+      }
+    }
+    return;
+  }
+
   if (e.target.id === "owner-filter") {
     ownerFilter = e.target.value;
     render();
@@ -760,7 +987,7 @@ document.addEventListener("change", (e) => {
       nike: "shopping",
       amazon: "shopping",
       marriott: "travel",
-      costco: "grocery",
+      costco: "other",
     };
     if (map[m]) f.elements.category.value = map[m];
   }
@@ -778,6 +1005,8 @@ $("#modal").addEventListener("click", (e) => {
   }
 });
 $("#modal").addEventListener("cancel", () => {
+  scanController?.abort();
+  scanController = null;
   dialogContext = null;
 });
 document.addEventListener("click", async (e) => {
@@ -807,9 +1036,88 @@ document.addEventListener("click", async (e) => {
     offerTab = id;
     return render();
   }
-  if (action === "view-benefits") {
-    offerTab = "benefits";
-    if (route === "offers") render();
+  if (action === "view-benefits") return go("benefits");
+  if (action === "scan-benefit") return screenshotImport();
+  if (action === "benefit-tab") {
+    benefitTab = id;
+    render();
+    return;
+  }
+  if (["previous-month", "next-month", "current-month"].includes(action)) {
+    benefitMonth =
+      action === "current-month"
+        ? today().slice(0, 7)
+        : shiftMonth(benefitMonth, action === "previous-month" ? -1 : 1);
+    render();
+    return;
+  }
+  if (action === "stop-renewal")
+    return confirmAction(
+      "Stop monthly renewal?",
+      "Existing months and credits stay intact. No more monthly allowances will be created for this benefit.",
+      () => commit(stopBenefitRenewal(state, id), "Repeating stopped."),
+      "Stop repeating",
+    );
+  if (action === "undo-benefit-credit")
+    return confirmAction(
+      "Undo this credit?",
+      "This restores the amount to this month’s remaining allowance.",
+      () =>
+        commit(
+          undoBenefitCredit(state, id, button.dataset.credit),
+          "Credit undone.",
+        ),
+      "Undo credit",
+    );
+  if (action === "add-subscription" || action === "edit-subscription")
+    return editSubscription(id);
+  if (action === "pay-subscription")
+    return modal(
+      "Record subscription payment",
+      `<form id="subscription-payment-form">${field("Payment date", "date", today(), "date", 'required max="' + today() + '"')}<p class="field-help">This only records a payment you already made. It does not charge your card.</p>${formFooter("Record payment")}</form>`,
+      { id },
+    );
+  if (action === "undo-subscription")
+    return confirmAction(
+      "Undo last payment?",
+      "This restores the previous scheduled billing date.",
+      () => commit(undoSubscriptionPayment(state, id), "Payment undone."),
+      "Undo payment",
+    );
+  if (action === "receive-bonus")
+    return modal(
+      "Mark reward received",
+      `<form id="bonus-received-form">${field("Reward received date", "date", today(), "date", 'required max="' + today() + '"')}${formFooter("Save received date")}</form>`,
+      { id },
+    );
+  if (action === "assistant-example") {
+    assistantText = button.dataset.text;
+    assistantAnswer = parsePurchaseRequest(
+      assistantText,
+      state.offers.map((o) => o.merchant),
+    );
+    render();
+    return;
+  }
+  if (action === "assistant-details") {
+    purchase = {
+      ...assistantAnswer,
+      merchant: assistantAnswer.merchant || "Purchase",
+      date: today(),
+      ownerId: ownerFilter,
+    };
+    go("compare");
+    return;
+  }
+  if (action === "voice-input") return startVoice();
+  if (action === "speak-answer") {
+    if (!("speechSynthesis" in window))
+      return toast("Read-aloud is unavailable in this browser.");
+    speechSynthesis.cancel();
+    const text = $(".assistant-answer")?.innerText || "";
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.lang = "en-US";
+    speechSynthesis.speak(speech);
     return;
   }
   if (action === "log-purchase") return logPurchase(id);
@@ -867,7 +1175,7 @@ document.addEventListener("click", async (e) => {
     const b = state.benefits.find((x) => x.id === id);
     return modal(
       "Record a benefit credit",
-      `<form id="benefit-credit-form"><p>${esc(b.title)} · ${money(b.amount - b.used)} remaining</p>${numField("New credit received ($)", "amount", "", 'required min="0.01"')}<p class="field-help">Only record an amount once it appears on your statement.</p>${formFooter("Record credit")}</form>`,
+      `<form id="benefit-credit-form"><p>${esc(b.title)} · ${esc(b.period)} · ${money(b.amount - b.used)} remaining</p>${numField("Credit received ($)", "amount", "", 'required min="0.01"')}${field("Credit posted date", "date", today(), "date", 'required max="' + today() + '"')}${field("Note (optional)", "note", "", "text", 'maxlength="300" placeholder="e.g. Statement credit"')}<p class="field-help">This credit belongs to the selected benefit period, even if it posted later.</p>${formFooter("Record credit")}</form>`,
       { id },
     );
   }
@@ -899,7 +1207,10 @@ document.addEventListener("click", async (e) => {
       `Delete this ${type}?`,
       type === "card"
         ? "This also deletes this card’s offers, category rules, benefits, bonuses and purchase history. Export a backup first if you need them."
-        : "This removes the record from your wallet.",
+        : type === "benefit" &&
+            state.benefits.find((b) => b.id === id)?.seriesId
+          ? "This deletes this repeating benefit and all its monthly history. Use Stop repeating to preserve past records instead."
+          : "This removes the record from your wallet.",
       () => {
         const next =
           type === "card" ? removeCard(state, id) : structuredClone(state);
@@ -909,8 +1220,16 @@ document.addEventListener("click", async (e) => {
             rule: "rules",
             bonus: "bonuses",
             benefit: "benefits",
+            subscription: "subscriptions",
           }[type];
-          next[key] = next[key].filter((x) => x.id !== id);
+          if (type === "benefit") {
+            const record = next.benefits.find((b) => b.id === id);
+            if (record?.seriesId)
+              next.benefits = next.benefits.filter(
+                (b) => b.seriesId !== record.seriesId,
+              );
+            else next.benefits = next.benefits.filter((b) => b.id !== id);
+          } else next[key] = next[key].filter((x) => x.id !== id);
         }
         commit(next, `${type[0].toUpperCase() + type.slice(1)} deleted.`);
       },
@@ -952,6 +1271,20 @@ document.addEventListener("submit", (e) => {
     channels = () =>
       Object.keys(CHANNELS).filter((k) => checked(`channel-${k}`));
   try {
+    if (f.id === "assistant-form") {
+      assistantText = s("request");
+      assistantAnswer = parsePurchaseRequest(
+        assistantText,
+        state.offers.map((o) => o.merchant),
+      );
+      render();
+      return;
+    }
+    if (f.id === "screenshot-text-form") {
+      if (!s("text")) throw new Error("Paste some benefit text first.");
+      editBenefit(null, parseBenefitText(s("text"), state.cards));
+      return;
+    }
     if (f.id === "purchase-form") {
       if (n("amount") <= 0 || !Number.isFinite(n("amount")))
         throw new Error("Enter a positive purchase amount.");
@@ -982,7 +1315,40 @@ document.addEventListener("submit", (e) => {
       commit(next, "Cardholder names saved.");
       return;
     }
-    if (f.id === "add-owner-form") {
+    if (f.id === "subscription-form") {
+      const old = (next.subscriptions || []).find((x) => x.id === id);
+      const item = {
+        id: id || uid(),
+        name: s("name"),
+        cardId: s("cardId"),
+        amount: n("amount"),
+        frequency: s("frequency"),
+        nextDate: s("nextDate"),
+        anchorDay:
+          old?.nextDate === s("nextDate")
+            ? old.anchorDay
+            : +s("nextDate").slice(8),
+        active: checked("active"),
+        notes: s("notes"),
+        payments: old?.payments || [],
+      };
+      next.subscriptions = old
+        ? next.subscriptions.map((x) => (x.id === id ? item : x))
+        : [...(next.subscriptions || []), item];
+    } else if (f.id === "subscription-payment-form") {
+      if (
+        commit(
+          recordSubscriptionPayment(state, id, s("date")),
+          "Payment recorded. Next billing date updated.",
+        )
+      )
+        closeModal();
+      return;
+    } else if (f.id === "bonus-received-form") {
+      if (s("date") > today())
+        throw new Error("The received date cannot be in the future.");
+      next.bonuses.find((b) => b.id === id).receivedDate = s("date");
+    } else if (f.id === "add-owner-form") {
       if (next.owners.length >= 20)
         throw new Error("A wallet supports up to 20 cardholders.");
       next.owners.push({ id: uid(), name: s("name") });
@@ -1000,6 +1366,7 @@ document.addEventListener("submit", (e) => {
         rates,
         annualFee: nullable("annualFee"),
         renewalDate: s("renewalDate"),
+        anniversary: s("anniversary"),
         rateConfirmed: checked("rateConfirmed"),
         source: s("source"),
         notes: s("notes"),
@@ -1055,14 +1422,18 @@ document.addEventListener("submit", (e) => {
           spent: n("spent"),
           reward: s("reward"),
           deadline: s("deadline"),
+          openedDate: s("openedDate"),
+          receivedDate: s("receivedDate"),
         };
         if (
+          !item.receivedDate &&
           item.spent < item.target &&
           item.deadline >= today() &&
           next.bonuses.some(
             (b) =>
               b.id !== id &&
               b.cardId === item.cardId &&
+              !b.receivedDate &&
               b.spent < b.target &&
               b.deadline >= today(),
           )
@@ -1071,16 +1442,45 @@ document.addEventListener("submit", (e) => {
             "This card already has an unfinished bonus. Edit that bonus or choose another card.",
           );
       }
-      if (type === "benefit")
+      if (type === "benefit") {
+        const old = state.benefits.find((b) => b.id === id),
+          monthly = s("cadence") === "monthly";
+        if (dialogContext.screenshot && !checked("confirmScreenshot"))
+          throw new Error("Confirm the extracted details before saving.");
+        if (
+          old?.seriesId &&
+          (!monthly || old.month !== s("month") || old.cardId !== s("cardId"))
+        )
+          throw new Error(
+            "Keep this monthly record’s card and month unchanged. Add a separate benefit to change its schedule.",
+          );
+        if (old?.credits?.length && old.cardId !== s("cardId"))
+          throw new Error("Undo recorded credits before changing this card.");
+        if (monthly && s("month") > today().slice(0, 7))
+          throw new Error("Choose this month or an earlier month.");
         item = {
           ...item,
           title: s("title"),
           amount: n("amount"),
           used: n("used"),
-          period: s("period"),
-          endDate: s("endDate"),
           source: s("source"),
+          cadence: s("cadence"),
+          credits: old?.credits || [],
+          ...(monthly
+            ? {
+                month: s("month"),
+                seriesId: old?.seriesId || item.id,
+                renew: old?.renew ?? true,
+                ...monthBounds(s("month")),
+                period: monthLabel(s("month")),
+              }
+            : {
+                period: s("period") || "Custom period",
+                endDate: s("endDate"),
+              }),
         };
+        benefitMonth = monthly ? s("month") : benefitMonth;
+      }
       if (item.source && !safeURL(item.source))
         throw new Error("Use an http or https source URL.");
       if (item.channels && !item.channels.length)
@@ -1125,12 +1525,18 @@ document.addEventListener("submit", (e) => {
     } else if (f.id === "spend-form")
       next.bonuses.find((b) => b.id === id).spent = round(n("spent"));
     else if (f.id === "benefit-credit-form") {
-      const b = next.benefits.find((b) => b.id === id);
-      if (n("amount") <= 0 || n("amount") > round(b.amount - b.used))
-        throw new Error(
-          "Enter a positive amount no larger than the remaining benefit.",
-        );
-      b.used = round(b.used + n("amount"));
+      if (
+        commit(
+          addBenefitCredit(state, id, {
+            amount: n("amount"),
+            date: s("date"),
+            note: s("note"),
+          }),
+          "Credit recorded.",
+        )
+      )
+        closeModal();
+      return;
     } else if (f.id === "reward-form") {
       const t = next.transactions.find((t) => t.id === id);
       t.confirmedReward = round(n("amount"));
@@ -1148,3 +1554,63 @@ document.addEventListener("submit", (e) => {
   }
 });
 render();
+
+function startVoice() {
+  const Recognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition)
+    return toast(
+      "Voice input is unavailable here. Type your purchase, or use your iPhone keyboard’s microphone.",
+    );
+  if (voiceRecognition) {
+    voiceRecognition.stop();
+    voiceRecognition = null;
+    return;
+  }
+  const request = $("#assistant-request"),
+    status = $("#voice-status");
+  const r = new Recognition();
+  voiceRecognition = r;
+  r.lang = "en-US";
+  r.interimResults = false;
+  r.maxAlternatives = 1;
+  status.textContent =
+    "Listening… Say a merchant and amount. Tap Speak again to stop.";
+  r.onresult = (e) => {
+    assistantText = e.results[0][0].transcript;
+    if (request.isConnected) request.value = assistantText;
+    if (status.isConnected)
+      status.textContent = "Review your words, then tap Compare my cards.";
+  };
+  r.onerror = (e) => {
+    if (status.isConnected)
+      status.textContent =
+        e.error === "not-allowed"
+          ? "Microphone permission was declined. You can type instead."
+          : "Could not hear that. Try again or type your purchase.";
+  };
+  r.onend = () => {
+    voiceRecognition = null;
+    if (status.isConnected && status.textContent.startsWith("Listening"))
+      status.textContent = "Listening stopped. You can type instead.";
+  };
+  try {
+    r.start();
+  } catch {
+    voiceRecognition = null;
+    status.textContent =
+      "Voice input is unavailable. Use your keyboard microphone or type instead.";
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    const next = renewMonthlyBenefits(state);
+    if (next.benefits.length !== state.benefits.length) {
+      state = next;
+      if (!$("#modal").open) render();
+    }
+  } else {
+    voiceRecognition?.stop();
+    window.speechSynthesis?.cancel();
+  }
+});

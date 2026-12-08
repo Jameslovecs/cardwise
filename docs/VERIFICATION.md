@@ -1,10 +1,10 @@
 # Release verification
 
-Verified locally on December 1, 2026. No real transactions or bank connections were used.
+Release 1.1 verified locally on December 8, 2026; original comparison regression flows were verified on December 1, 2026. No real transactions or bank connections were used.
 
 ## Automated checks
 
-`npm run check` passes JavaScript syntax checks and **46 Node tests** covering:
+`npm run check` passes JavaScript syntax checks and **69 Node tests** covering:
 
 - Direct purchase versus reload, minimum spend, fixed/percentage offer caps.
 - Expired, future, unactivated, unverified, pending and redeemed offers.
@@ -16,7 +16,23 @@ Verified locally on December 1, 2026. No real transactions or bank connections w
 - Backup round trips and rejection of invalid types, dates, IDs, values and references.
 - Attribute-injection IDs and attempts to log future purchases.
 
-## Browser flows exercised
+New automated coverage includes calendar-month rollover, leap dates, historical credit receipts and undo, repeat stopping, owner filters, old-backup compatibility, screenshot parsing and ambiguous owners/amounts, semiannual and month-end schedules, payment undo, card anniversaries, received bonuses, and assistant parsing.
+
+## Version 1.1 browser checks
+
+- Import `tests/fixtures/benefit-sample.png` through the real file chooser: local OCR identifies Freedom Flex, “Monthly dining credit”, $15 and monthly frequency. Save requires review confirmation.
+- Record a $5 credit, reload, verify $10 remaining and the dated receipt; undo restores $15.
+- Create a November $20 allowance with $8 used: December starts at $20 unused, while November retains $8 used and $12 unrecorded.
+- Existing demo cards, offers and earlier custom benefits remain available after upgrading. Editing a custom benefit to end April 16, 2027 saves successfully.
+- Save a test card anniversary as `04-16`; its wallet card displays April 16.
+- Create a fictional six-month YouTube subscription; recording December 8 payment advances the next date to June 8, 2027.
+- Complete a welcome-offer spend target, record the reward-received date and verify it after reload.
+- Type “I am booking a 500 dollar flight with United”; the assistant extracts $500, United and travel, and returns the saved-wallet comparison.
+- Inspect benefits at 390px and 1440px: no page-level horizontal overflow; browser error log empty.
+
+Live microphone capture, audio playback quality and physical iPhone behavior were not tested. Browser support and speech permissions vary. OCR was exercised with a clear synthetic screenshot, not every issuer layout.
+
+## Original browser flows exercised
 
 - Demo Starbucks $100 direct purchase → $13 estimated winner.
 - Log with qualifying-spend consent → $450/$500 welcome-bonus progress, offer reserved and $13 pending in Activity.
@@ -39,6 +55,9 @@ Verified locally on December 1, 2026. No real transactions or bank connections w
 4. Export/import; also try malformed JSON and confirm it does not replace the wallet.
 5. In a second tab, edit a record; confirm the first tab cannot overwrite the newer wallet without a reload or explicit restore.
 6. Check keyboard navigation, Escape/cancel on dialogs, and narrow/wide screens.
-7. Verify the public root and assets return HTTPS 200 and open without authentication.
+7. Repeat the screenshot fixture and confirm every field before saving; test pasted text and cancel.
+8. Review old months, a custom future-ended benefit, card anniversaries and six-month subscription history.
+9. Try a voice transcript without an amount and check that it requests one instead of inventing a price.
+10. Verify the public root and assets return HTTPS 200 and open without authentication.
 
 The automated suite does not replace testing issuer eligibility. No claim is made that example offers are available or that a specific issuer will reimburse a transaction.

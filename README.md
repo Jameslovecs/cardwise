@@ -22,7 +22,12 @@ These are illustrative offers and categories, not claims that your bank has offe
 - Merchant offers with fixed/percentage rewards, thresholds, caps, dates, activation, verified terms, payment restrictions and redemption status.
 - Category rules with total rates, spending caps, used spend, activation and expiration.
 - Welcome bonuses with qualifying-spend progress, deadlines and manual corrections.
-- Benefits with period allowances and received-credit tracking.
+- Monthly benefits with automatic new periods, retained history, dated credit receipts and undo.
+- Screenshot import: on-device English OCR suggests a card and benefit details for review; ambiguous cardholders require a choice.
+- Subscription billing schedules: monthly, every six months or yearly, with payment history and undo.
+- Individual card anniversaries using month/day, without inventing an opening year.
+- Welcome-offer spending deadlines, account opening dates and reward-received dates.
+- Free voice/text assistant using the saved wallet, merchant offers and reward rules, with optional read-aloud.
 - Purchase history that distinguishes estimated and confirmed rewards.
 - Atomic purchase logging and undo across offers, category caps and welcome bonuses.
 - JSON export/import with validation, replacement confirmation and cross-tab conflict detection.
@@ -30,7 +35,7 @@ These are illustrative offers and categories, not claims that your bank has offe
 
 ## Run locally
 
-Node.js 20 or newer is the only prerequisite. There are **no npm dependencies, build step, API keys, accounts or environment secrets**.
+Node.js 20 or newer is the only prerequisite. There is **no package installation, build step, API key, account or environment secret required**. OCR libraries and an English language model are vendored in `dist/vendor/ocr/`; no CDN is needed.
 
 ```sh
 git clone https://github.com/Jameslovecs/cardwise.git
@@ -49,7 +54,9 @@ Any static HTTP host can serve `dist/`. Keep the relative asset paths intact; ha
 
 ## Privacy and data ownership
 
-Wallet data is stored only in `localStorage` under `cardwise.wallet.v1`. The app has no account system, analytics, bank API, advertising or backend database. Fonts are self-hosted. Hosting providers still handle ordinary page requests and may retain normal access logs. External source links open the issuer’s website only when clicked.
+Wallet data is stored in `localStorage` under `cardwise.wallet.v1`. The app has no account system, analytics, bank API, advertising or backend database. Fonts are self-hosted. Hosting providers still handle ordinary page requests and may retain normal access logs. External source links open the issuer’s website only when clicked.
+
+Screenshot pixels are processed on the device and are not uploaded or saved. Extracted text stays in the review form until you save it as notes. The OCR model may be cached in IndexedDB. Browser speech recognition may send audio to your browser vendor; Cardwise does not send your wallet to a model. Typing is always available.
 
 **Export a backup before clearing browser data or moving to another browser.** Browser storage is not encrypted and is not a substitute for a secure vault. Do not enter card numbers, security codes, credentials, account numbers or other secrets. Personal wallet files belong outside the public repo (`private/` is ignored).
 
@@ -75,7 +82,9 @@ Standard starter rates for Freedom Flex, Sapphire Preferred and Double Cash were
 - **Manual offer entry; no issuer scraping, bank sync, automatic enrollment or live offer discovery.**
 - **No cloud/household sync, login, email or push reminders.** Profiles are on one browser; use backups to transfer a wallet.
 - Single-use, single-purchase merchant offers only. Cumulative-spend offers, repeated redemptions, overlapping shared category caps and issuer-specific exclusions need manual handling.
-- Benefits are a manual checklist, not automatically included in recommendations or reset on a schedule.
+- Calendar-month benefits get new periods when the app opens, with previous history retained. Custom, quarterly and annual allowances still use manually entered periods. Benefit reimbursements are not included in purchase estimates.
+- Screenshot recognition supports clear English PNG/JPEG/WebP images up to 12 MB. OCR can make mistakes; review is required. It does not activate issuer benefits or interpret every exclusion.
+- Voice availability depends on the browser. The assistant parses simple English purchase requests; it is not ChatGPT, multi-model AI, live fare search or a travel-protection optimizer.
 - One active unfinished welcome bonus per card. Rewards posting and qualifying spend require user confirmation.
 - No point-transfer optimizer, TravelBank reimbursement guarantee, interest/APR calculator or advice to open new cards.
 - Purchase date is local to the browser. Rates and offers can become stale. Verify issuer terms and merchant coding.
@@ -86,6 +95,9 @@ Standard starter rates for Freedom Flex, Sapphire Preferred and Double Cash were
 dist/                Deployable app (also the editable source; no bundler)
   app.js             UI, forms, state persistence and backups
   engine.js          Pure recommendation, accounting and schema functions
+  tracking.js        Monthly history, subscriptions, OCR parsing and assistant requests
+  ocr.js             Local screenshot recognition and cancellation
+  vendor/ocr/        Pinned Tesseract.js, WebAssembly core and English model
   data.js            Templates and explicitly fictional demo data
   styles.css         Responsive styling and self-hosted font declarations
   fonts/             OFL-licensed DM Sans and Manrope fonts
@@ -96,4 +108,4 @@ docs/                Setup, usage, security and release verification
 .openai/hosting.json Sites deployment identity and static-directory manifest
 ```
 
-MIT license for app code. Fonts carry their own SIL Open Font License files in `dist/fonts/`.
+MIT license for app code. Fonts carry SIL Open Font License files in `dist/fonts/`. OCR components carry their upstream licenses and provenance in `dist/vendor/ocr/README.md`.

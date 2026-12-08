@@ -1,3 +1,4 @@
+import { monthBounds, monthLabel } from "./tracking.js";
 import { today, uid } from "./engine.js";
 export const SOURCES = {
   cff: "https://www.chase.com/personal/credit-cards/freedom/flex",
@@ -237,6 +238,39 @@ export function demoState() {
       },
     ],
     benefits: [
+      {
+        id: "demo-monthly-dining",
+        cardId: "card-flex",
+        title: "Example dining credit",
+        amount: 15,
+        used: 0,
+        month: today().slice(0, 7),
+        ...monthBounds(today().slice(0, 7)),
+        period: monthLabel(today().slice(0, 7)),
+        cadence: "monthly",
+        seriesId: "demo-dining-series",
+        renew: true,
+        credits: [],
+        notes:
+          "FICTIONAL DEMO BENEFIT. This is not a claim about any issuer benefit.",
+        source: "",
+      },
+      {
+        id: "demo-monthly-streaming",
+        cardId: "card-sapphire",
+        title: "Example streaming credit",
+        amount: 20,
+        used: 0,
+        month: today().slice(0, 7),
+        ...monthBounds(today().slice(0, 7)),
+        period: monthLabel(today().slice(0, 7)),
+        cadence: "monthly",
+        seriesId: "demo-streaming-series",
+        renew: true,
+        credits: [],
+        notes: "FICTIONAL DEMO BENEFIT. Confirm your own terms.",
+        source: "",
+      },
       {
         id: "benefit-travel",
         cardId: "card-sapphire",
