@@ -3687,3 +3687,146 @@ td {
     padding-block: 9px;
   }
 }
+
+/* Merchant context and retained offer text */
+.shopping-shortcuts {
+  padding-top: 16px;
+  align-items: center;
+  gap: 8px;
+}
+.merchant-context {
+  margin: 24px 0;
+}
+.merchant-context h2 {
+  font-size: 1.25rem;
+  margin: 6px 0;
+}
+.merchant-context p {
+  line-height: 1.6;
+}
+.merchant-context .section-header {
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.merchant-guidance,
+.saved-knowledge {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.merchant-guidance summary,
+.saved-knowledge summary,
+.scan-context summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+.merchant-tips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  margin: 18px 0;
+}
+.merchant-tips h3 {
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.merchant-tips p {
+  font-size: 0.9rem;
+}
+.knowledge-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.knowledge-card .section-header p {
+  margin: 4px 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.knowledge-card > .text-button {
+  display: block;
+  margin-top: 12px;
+}
+.knowledge-note,
+.scan-context pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.scan-context {
+  margin: 18px 0;
+}
+.scan-context pre {
+  background: #f3f6f4;
+  padding: 16px;
+  border-radius: 8px;
+  max-height: 300px;
+  overflow: auto;
+}
+.related-benefits {
+  margin-top: 18px;
+  padding: 16px;
+  background: #f1f6f2;
+  border-radius: 10px;
+}
+.bonus-card > .text-button {
+  margin-top: 14px;
+}
+@media (max-width: 760px) {
+  .merchant-tips {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .merchant-context > .section-header {
+    display: block;
+  }
+  .merchant-context > .section-header > .btn {
+    margin-top: 12px;
+  }
+  .knowledge-card .section-header {
+    flex-wrap: wrap;
+  }
+  .shopping-shortcuts > span {
+    width: 100%;
+  }
+}
+
+.merchant-context > .merchant-context-toggle {
+  cursor: pointer;
+  padding: 20px 24px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.merchant-context-toggle > span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-left: 12px;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.merchant-context-body {
+  padding: 0 24px 24px;
+}
+.merchant-context-body > .section-header {
+  padding: 20px 0;
+}
+@media (max-width: 760px) {
+  .merchant-context > .merchant-context-toggle {
+    padding: 18px;
+  }
+  .merchant-context-body {
+    padding: 0 18px 18px;
+  }
+  .merchant-context-toggle > span {
+    display: block;
+    margin-left: 16px;
+  }
+}

@@ -21,6 +21,26 @@ In your bank’s app, inspect an offer and activate it there. In **Offers → Me
 
 “Verified” means you have reviewed your account’s terms; Cardwise does not independently verify the offer. Each record represents one qualifying purchase and one redemption. For repeated offers, create a separate record after you verify another redemption is permitted.
 
+## Scan an offer from your phone
+
+1. Take a screenshot in your issuer's iOS app. Include the card name, merchant, reward, spending requirement, expiry and exclusions. Crop private details first.
+2. In Cardwise, open **Offers → Scan an offer → Choose screenshot**. Select the image from Photos or Files. Clear English PNG, JPEG and WebP images up to 12 MB are supported; use **Paste text instead** for another format.
+3. Review the extracted fields. Cardwise recognizes simple offers such as “United Airlines — spend $200, get $25 back,” but it does not invent missing dates or choose between two cardholders with the same card.
+4. Select the eligible checkout methods. Activation and confirmation start unchecked; enable them only after reviewing the issuer's terms and activating the offer with the issuer.
+5. Confirm review and save. The original extracted text, capture date, card, amount, dates and editable notes stay in this browser. Reopen the offer to read **Original extracted text**. The image itself is discarded.
+
+Saved eligible offers participate in **What card next?** and **Ask Cardwise**. An unactivated or unconfirmed offer stays available for review but contributes no credit. Gift cards, TravelBank, portals, cumulative spending and other exclusions still require a human check. A United airfare offer does not automatically match a United TravelBank request.
+
+## Remember merchant eligibility
+
+In **What card next?**, try **Walmart in store**, **Walmart.com** or **Walmart+ membership**. Expand **Eligibility & saved details** to see dated source guidance, related benefits and what your wallet remembers. Membership credits are separate from merchandise rewards.
+
+Choose **Remember a detail**, or go to **Offers → Saved knowledge**. Select the card, merchant and payment method, then save an eligibility note, a confirmed uncapped cash-equivalent rate, or a base-rewards-only rule. Include what you checked, exclusions, verification date and review date. A note is context only; a confirmed, current rate/base rule changes future estimates for that exact scope. A saved merchant rate replaces category rewards, rather than adding to them. Capped promotions belong in **Category rewards** and one-time credits in **Merchant offers**.
+
+**Activity → Remember terms** can start a note from a purchase with confirmed rewards. Separate any one-time offer credit before entering a reusable card rate. Rules expire for calculation after their review date and stay available for correction. Updating evidence is manual; the app does not browse your accounts or continuously research offers.
+
+Curated Walmart guidance was checked on December 8, 2026 using [Walmart payment methods](https://www.walmart.com/help/article/payment-methods/af059a7587894f2f831a6159cd92d933), [Chase reward categories](https://www.chase.com/personal/credit-cards/rewards-category-faq), [Amex retail eligibility](https://www.americanexpress.com/us/rewards-info/retail.html) and [Walmart+ Platinum terms](https://www.walmart.com/plus/partnerenroll/?programId=amexplatinum&programName=amexplatinum). These sources describe different eligibility questions; verify your specific card and payment method.
+
 ## Add a rotating category
 
 Under **Category rewards**, enter the total rate (not just the increment over base), eligible category, start/end date, spend cap and used spend. Enable it only after activation with the issuer. The app uses the highest eligible total return, not the sum of multiple rules.
@@ -62,9 +82,11 @@ After a real payment, **Record payment** stores the receipt and advances the sch
 
 ## Welcome offers
 
-Enter the offer you actually received, including the exact spending deadline and optional account opening date. The tracker shows remaining spend and pace. **Update spend** replaces the total, including logged purchases; it does not add a second copy of that spending.
+Use **Add a new card** if needed, then **Track a welcome offer**. New records require the actual account opening date, qualifying-spend amount, reward and exact spending deadline; no opening date or default deadline is invented. Existing records without an opening date remain compatible. The tracker shows remaining spend and pace. **Update spend** replaces the total, including logged purchases; it does not add a second copy of that spending.
 
 Once the spending target is met, the card shows **Awaiting reward**. Use **Mark reward received** after the issuer posts it. The received date is saved separately from spending completion. Edit the offer to correct a date or total. The bonus itself is never counted as an immediate reward on a single purchase.
+
+Received offers move to **Finished**. If an offer expired without a reward or you stopped tracking it, use **Close this offer** and record the outcome/date. Its spending and dates remain in Finished. **Start next offer** opens a fresh tracker without overwriting history. **Reopen tracking** corrects a mistaken closure, provided there is no other unfinished offer on the same card. This only changes the tracker; it never closes or opens a bank account.
 
 ## Ask Cardwise
 

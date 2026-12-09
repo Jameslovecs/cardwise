@@ -1,3 +1,13 @@
+import { parseOfferText } from "./offer-scan.js";
+import {
+  merchantGuide,
+  merchantIdentity,
+  KNOWLEDGE_SOURCES,
+  effectiveCategory,
+  matchingKnowledge,
+  knowledgeStatus,
+  upsertKnowledge,
+} from "./knowledge.js";
 import {
   nextAnniversary,
   monthBounds,
@@ -12,6 +22,9 @@ import {
   recordSubscriptionPayment,
   undoSubscriptionPayment,
   parsePurchaseRequest,
+  welcomeOfferStage,
+  closeWelcomeOffer,
+  reopenWelcomeOffer,
 } from "./tracking.js";
 import { readScreenshot } from "./ocr.js";
 import {
@@ -128,7 +141,8 @@ let route = location.hash.slice(1) || "overview",
   offerSearch = "",
   offerStatus = "all",
   benefitMonth = today().slice(0, 7),
-  benefitTab = "monthly";
+  benefitTab = "monthly",
+  bonusTab = "active";
 let scanController = null,
   assistantText = "",
   assistantAnswer = null,
@@ -223,7 +237,10 @@ function dueItems() {
         id: o.id,
       })),
     ...state.bonuses
-      .filter((b) => belongs(b) && !b.receivedDate && b.spent < b.target)
+      .filter(
+        (b) =>
+          belongs(b) && !b.receivedDate && !b.closedDate && b.spent < b.target,
+      )
       .map((b) => ({
         date: b.deadline,
         title: "Welcome bonus",
@@ -295,7 +312,7 @@ function render() {
     ["overview", "grid", "Overview"],
     ["benefits", "gift", "Benefits"],
     ["assistant", "spark", "Ask Cardwise"],
-    ["compare", "search", "Find the best card"],
+    ["compare", "search", "What card next?"],
     ["wallet", "wallet", "My wallet"],
     ["offers", "tag", "Offers"],
     ["bonuses", "gift", "Welcome offers"],
@@ -310,7 +327,7 @@ function heading(kicker, title, description, action = "") {
   return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
 }
 function purchaseForm(compact = false) {
-  return `<form id="purchase-form" class="purchase-form"><div class="purchase-fields"><label class="merchant-field">Where are you shopping?<div class="input-icon">${icon("search")}<input name="merchant" id="merchant-input" placeholder="e.g. Starbucks" maxlength="120" required value="${esc(purchase.merchant)}" autocomplete="off" list="merchants"></div></label><label>Purchase amount<div class="amount-input"><span>$</span><input name="amount" aria-label="Purchase amount in USD" type="number" step="0.01" min="0.01" max="10000000" required value="${purchase.amount}"></div></label><label>Category<select name="category">${Object.entries(
+  return `<form id="purchase-form" class="purchase-form"><div class="purchase-fields"><label class="merchant-field">Where are you shopping?<div class="input-icon">${icon("search")}<input name="merchant" id="merchant-input" placeholder="e.g. Walmart" maxlength="120" required value="${esc(purchase.merchant)}" autocomplete="off" list="merchants"></div></label><label>Purchase amount<div class="amount-input"><span>$</span><input name="amount" aria-label="Purchase amount in USD" type="number" step="0.01" min="0.01" max="10000000" required value="${purchase.amount}"></div></label><label>Category<select name="category">${Object.entries(
     CATEGORIES,
   )
     .map(
@@ -328,7 +345,7 @@ function purchaseForm(compact = false) {
     )
     .join(
       "",
-    )}</select></label><label>Purchase date<input type="date" name="date" value="${purchase.date}" required></label><span class="form-hint">${icon("info")} ${compact ? "Your offers + reward rates, compared in one place." : "Category is your assumption. The issuer’s merchant classification determines eligibility."}</span></div><datalist id="merchants">${[...new Set(["Starbucks", "Amazon", "Nike", "Marriott", "Costco", ...state.offers.map((o) => o.merchant)])].map((m) => `<option value="${esc(m)}"></option>`).join("")}</datalist></form>`;
+    )}</select></label><label>Purchase date<input type="date" name="date" value="${purchase.date}" required></label><span class="form-hint">${icon("info")} ${compact ? "Your offers + reward rates, compared in one place." : "Category is your assumption. The issuer’s merchant classification determines eligibility."}</span></div><datalist id="merchants">${[...new Set(["Walmart", "Walmart.com", "Walmart+ membership", "Starbucks", "Amazon", "Nike", "Marriott", "Costco", ...[...state.offers.map((o) => o.merchant), ...(state.merchantKnowledge || []).map((k) => k.merchant)], ...(state.merchantKnowledge || []).map((k) => k.merchant)])].map((m) => `<option value="${esc(m)}"></option>`).join("")}</datalist></form>`;
 }
 function overviewView() {
   const active = availableOffers(),
@@ -336,6 +353,7 @@ function overviewView() {
       (b) =>
         belongs(b) &&
         !b.receivedDate &&
+        !b.closedDate &&
         b.spent < b.target &&
         b.deadline >= today(),
     ),
@@ -343,8 +361,8 @@ function overviewView() {
       .filter(belongs)
       .reduce((s, t) => s + (t.confirmedReward ?? 0), 0),
     dues = dueItems().slice(0, 4);
-  return `${heading("LESS GUESSWORK. MORE REWARDS.", "Make every card count.", "The right card, the right offer, a little more back in your pocket.", `<button class="btn secondary" data-action="scan-benefit">${icon("upload")} Add a screenshot</button>`)}
- <section class="purchase-panel"><div class="panel-title"><div class="round-icon">${icon("spark")}</div><div><h2>What’s your next purchase?</h2><p>We’ll find the best match in your wallet.</p></div><span class="mini-label">SMARTER SPENDING STARTS HERE</span></div>${purchaseForm(true)}</section>
+  return `${heading("LESS GUESSWORK. MORE REWARDS.", "Make every card count.", "The right card, the right offer, a little more back in your pocket.", `<button class="btn secondary" data-action="scan-offer">${icon("upload")} Scan an offer</button>`)}
+ <section class="purchase-panel"><div class="panel-title"><div class="round-icon">${icon("spark")}</div><div><h2>What’s your next purchase?</h2><p>We’ll find the best match in your wallet.</p></div><span class="mini-label">SMARTER SPENDING STARTS HERE</span></div>${purchaseForm(true)}${shoppingShortcuts()}</section>
  <div class="stats-grid"><a class="stat-card" href="#wallet"><div class="stat-label">Cards in your wallet ${icon("wallet")}</div><strong>${visibleCards().length}<span> cards</span></strong><div class="stat-foot">Across ${ownerFilter ? 1 : state.owners.length} cardholders ${icon("chevron")}</div></a><a class="stat-card" href="#offers"><div class="stat-label">Offers to explore ${icon("tag")}</div><strong>${active.length}<span> offers</span></strong><div class="stat-foot">${active.filter((o) => o.activated && o.verified).length} activated & confirmed ${icon("chevron")}</div></a><a class="stat-card" href="#benefits"><div class="stat-label">Benefits remaining ${icon("gift")}</div><strong>${shortMoney(remainingBenefits())}</strong><div class="stat-foot">In your current benefit periods ${icon("chevron")}</div></a><a class="stat-card" href="#activity"><div class="stat-label">Confirmed rewards ${icon("activity")}</div><strong>${money(confirmed)}</strong><div class="stat-foot">From rewards you’ve confirmed ${icon("chevron")}</div></a></div>
  <div class="overview-columns"><section class="section-card"><div class="section-header"><div><h2>A few things worth remembering</h2><p>Good rewards shouldn’t slip through the cracks.</p></div>${badge("COMING UP", "neutral")}</div>${dues.length ? `<div class="deadline-list">${dues.map((x) => `<button class="deadline-row" data-action="edit-${x.type}" data-id="${x.id}"><div class="deadline-icon">${icon(x.type === "bonus" ? "gift" : x.type === "card" ? "wallet" : "tag")}</div><div><strong>${esc(x.title)}</strong><span>${esc(x.detail)}</span></div><div class="deadline-date ${daysLeft(x.date) <= 7 ? "soon" : ""}"><strong>${daysLeft(x.date) === 0 ? "Today" : `${daysLeft(x.date)} days`}</strong><span>${fmtDate(x.date)}</span></div>${icon("chevron")}</button>`).join("")}</div>` : empty("You’re all caught up", "Add an offer, benefit or welcome bonus to see its deadline here.", "add-offer", "Add an offer")}</section>
  <section class="insight-card"><span class="eyebrow">THE BIGGER PICTURE</span><div class="stacked-cards"><div class="decor-card back"><span>cardwise</span><i></i></div><div class="decor-card front"><span>EVERYDAY POSSIBILITIES</span><div>${icon("spark")}</div><strong>A smarter wallet.</strong><small>LESS EFFORT. MORE VALUE.</small></div></div><h2>${bonuses.length ? "Keep your welcome bonus in reach." : "Your next good decision starts here."}</h2><p>${bonuses.length ? `${bonuses.length} welcome ${bonuses.length === 1 ? "bonus is" : "bonuses are"} in progress. Track the spend you already planned, without losing sight of the deadline.` : "Add your cards once, then compare them every time you shop. No sign-up or bank login needed."}</p><a class="btn light" href="#${bonuses.length ? "bonuses" : "wallet"}">${bonuses.length ? "See welcome bonuses" : "Explore your wallet"}</a></section></div>
@@ -354,7 +372,7 @@ function compareView() {
   const p = { ...purchase, ownerId: ownerFilter },
     results = recommend(state, p),
     top = results[0];
-  return `${heading("A BETTER WAY TO PAY", "Find your best card.", "One purchase. Your whole wallet. A clear recommendation.")}<section class="purchase-panel">${purchaseForm()}</section>${
+  return `${heading("A BETTER WAY TO PAY", "Which card should I use next?", "Choose where and how you’re buying. See the rewards, exclusions and saved details together.")}<section class="purchase-panel">${purchaseForm()}${shoppingShortcuts()}</section>${merchantContextView(p)}${
     !state.cards.length
       ? empty(
           "Let’s give you something to compare",
@@ -385,7 +403,7 @@ function resultCard(r, i, p) {
     rateText = r.rule
       ? `${r.rule.rate}% on ${money(r.ruleSpend)}${r.ruleSpend < p.amount ? `, then ${r.rate}%` : ""}`
       : `${r.rate}% estimated rate`;
-  return `<article class="result-card ${i === 0 ? "best" : ""}">${i === 0 ? `<div class="best-ribbon">${icon("check")} ${r.total > 0 ? "BEST ESTIMATED RETURN" : "TOP RESULT · CONFIRM YOUR RATES"}</div>` : ""}<div class="result-main"><div class="tiny-card ${esc(c.color)}">${esc(c.issuer.slice(0, 10))}${icon("wallet")}</div><div class="result-card-name"><h3>${esc(c.name)}</h3><span>${esc(ownerName(c.ownerId))}’s card ${r.unknownRate ? "· Rate not confirmed" : ""}</span></div><div class="return-value"><strong>${money(r.total)}</strong><span>estimated rewards · ${round((r.total / p.amount) * 100)}%</span></div></div><div class="reward-breakdown"><div><span>Card rewards</span><strong>${money(r.baseReward)}</strong><small>${esc(rateText)}</small></div><div class="breakdown-plus">+</div><div><span>${r.offer ? "Merchant offer" : "No eligible offer"}</span><strong>${money(r.offerReward)}</strong><small>${r.offer ? esc(offerLabel(r.offer)) : "Based on saved offers"}</small></div></div>${r.rule ? `<p class="result-note">${icon("check")} ${esc(r.rule.title)} · activated and confirmed</p>` : ""}${r.unknownRate ? `<p class="result-note caution">${icon("info")} Base rewards excluded until you confirm this card’s rates.</p>` : ""}${r.bonus ? `<p class="bonus-note">${icon("gift")} Also moves you ${money(Math.min(p.amount, Math.max(0, r.bonus.target - r.bonus.spent)))} closer to ${esc(r.bonus.reward)} if eligible.</p>` : ""}${r.excluded.length ? `<details class="eligibility"><summary>${r.excluded.length} matching ${r.excluded.length === 1 ? "offer needs" : "offers need"} attention</summary>${r.excluded.map((x) => `<div><strong>${esc(x.offer.title)}</strong><p>${x.issues.map(esc).join(" · ")}</p><button class="text-button" data-action="edit-offer" data-id="${x.offer.id}">Review offer</button></div>`).join("")}</details>` : ""}${r.competingOffers ? '<p class="small muted">Other eligible offers exist. Only the highest-value one is included.</p>' : ""}<div class="result-actions"><button class="text-button" data-action="edit-card" data-id="${c.id}">Review card & rates</button><button class="btn ${i === 0 ? "primary" : "secondary"}" data-action="log-purchase" data-id="${c.id}">Log purchase</button></div></article>`;
+  return `<article class="result-card ${i === 0 ? "best" : ""}">${i === 0 ? `<div class="best-ribbon">${icon("check")} ${r.total > 0 ? "BEST ESTIMATED RETURN" : "TOP RESULT · CONFIRM YOUR RATES"}</div>` : ""}<div class="result-main"><div class="tiny-card ${esc(c.color)}">${esc(c.issuer.slice(0, 10))}${icon("wallet")}</div><div class="result-card-name"><h3>${esc(c.name)}</h3><span>${esc(ownerName(c.ownerId))}’s card ${r.unknownRate ? "· Rate not confirmed" : ""}</span></div><div class="return-value"><strong>${money(r.total)}</strong><span>estimated rewards · ${round((r.total / p.amount) * 100)}%</span></div></div><div class="reward-breakdown"><div><span>Card rewards</span><strong>${money(r.baseReward)}</strong><small>${esc(rateText)}</small></div><div class="breakdown-plus">+</div><div><span>${r.offer ? "Merchant offer" : "No eligible offer"}</span><strong>${money(r.offerReward)}</strong><small>${r.offer ? esc(offerLabel(r.offer)) : "Based on saved offers"}</small></div></div>${r.rule ? `<p class="result-note">${icon("check")} ${esc(r.rule.title)} · activated and confirmed</p>` : ""}${r.learnedRule ? `<p class="result-note">${icon("check")} Uses your confirmed merchant rule · checked ${fmtDate(r.learnedRule.checkedDate)} <button class="text-button" data-action="edit-knowledge" data-id="${r.learnedRule.id}">Review</button></p>` : ""}${r.categoryAdjusted ? `<p class="result-note caution">${icon("info")} Grocery category excluded for this merchant; using ${r.learnedRule ? "your merchant rule" : "base rewards"}.</p>` : ""}${r.offer?.notes ? `<details class="eligibility"><summary>Read saved offer terms</summary><p class="knowledge-note">${esc(r.offer.notes)}</p></details>` : ""}${r.unknownRate ? `<p class="result-note caution">${icon("info")} Base rewards excluded until you confirm this card’s rates.</p>` : ""}${r.bonus ? `<p class="bonus-note">${icon("gift")} Also moves you ${money(Math.min(p.amount, Math.max(0, r.bonus.target - r.bonus.spent)))} closer to ${esc(r.bonus.reward)} if eligible.</p>` : ""}${r.excluded.length ? `<details class="eligibility"><summary>${r.excluded.length} matching ${r.excluded.length === 1 ? "offer needs" : "offers need"} attention</summary>${r.excluded.map((x) => `<div><strong>${esc(x.offer.title)}</strong><p>${x.issues.map(esc).join(" · ")}</p><button class="text-button" data-action="edit-offer" data-id="${x.offer.id}">Review offer</button></div>`).join("")}</details>` : ""}${r.competingOffers ? '<p class="small muted">Other eligible offers exist. Only the highest-value one is included.</p>' : ""}<div class="result-actions"><button class="text-button" data-action="learn-card" data-id="${c.id}">Remember this card’s terms</button><button class="text-button" data-action="edit-card" data-id="${c.id}">Review card & rates</button><button class="btn ${i === 0 ? "primary" : "secondary"}" data-action="log-purchase" data-id="${c.id}">Log purchase</button></div></article>`;
 }
 function walletView() {
   const cards = visibleCards(),
@@ -428,12 +446,117 @@ function offerBadge(o) {
   if (!o.activated) return badge("Activate first", "amber");
   return badge("Ready to use", "green");
 }
+function shoppingShortcuts() {
+  return `<div class="quick-prompts shopping-shortcuts"><span class="small muted">Try a purchase</span><button class="prompt-chip" data-action="shop-example" data-id="walmart-store">Walmart in store</button><button class="prompt-chip" data-action="shop-example" data-id="walmart-online">Walmart.com</button><button class="prompt-chip" data-action="shop-example" data-id="walmart-membership">Walmart+ membership</button></div>`;
+}
+function guideSources(keys) {
+  return keys
+    .map((key) => {
+      const source = KNOWLEDGE_SOURCES[key];
+      return `<a class="text-link" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.title)}</a>`;
+    })
+    .join(" · ");
+}
+function knowledgeCard(k) {
+  const status = knowledgeStatus(k, today());
+  return `<article class="knowledge-card"><div class="section-header"><div><strong>${esc(k.merchant)}</strong><p>${esc(ownerName(cardFor(k.cardId)?.ownerId))} · ${esc(cardName(k.cardId))}</p></div>${badge(status, status === "Used in estimate" ? "green" : status === "Review needed" ? "amber" : "neutral")}</div><p><strong>${k.kind === "rate" ? `${k.rate}% cash-equivalent rate` : k.kind === "base" ? "Use base rewards only" : "Eligibility note"}</strong> · ${CHANNELS[k.channel]}</p><p class="knowledge-note">${esc(k.notes)}</p><p class="small muted">Checked ${fmtDate(k.checkedDate)} · review after ${fmtDate(k.endDate)}</p>${sourceLink(k.source)}<button class="text-button" data-action="edit-knowledge" data-id="${k.id}">Edit saved knowledge</button></article>`;
+}
+function merchantContextView(p) {
+  if (!p.merchant) return "";
+  const guide = merchantGuide(p.merchant),
+    saved = matchingKnowledge(state, p).filter(belongs),
+    related = state.benefits.filter(
+      (b) =>
+        belongs(b) &&
+        b.endDate >= p.date &&
+        (!b.startDate || b.startDate <= p.date) &&
+        b.used < b.amount &&
+        merchantIdentity(p.merchant).startsWith("walmart") &&
+        /walmart/i.test(b.title),
+    );
+  return `<details class="section-card merchant-context"><summary class="merchant-context-toggle">Eligibility & saved details for ${esc(p.merchant)}<span>${saved.length} remembered</span></summary><div class="merchant-context-body"><div class="section-header"><div><div class="eyebrow">CHECK BEFORE YOU PAY</div><h2>${esc(guide?.title || `What we know about ${p.merchant}`)}</h2></div><button class="btn secondary" data-action="add-knowledge" data-merchant="${esc(p.merchant)}" data-channel="${esc(p.channel)}">${icon("plus")} Remember a detail</button></div>${guide ? `<p>${esc(guide.summary)}</p><p class="small muted">Sources checked ${fmtDate(guide.checkedDate)}${daysLeft(today(), guide.checkedDate) > 90 ? " · Recheck before relying on these terms" : ""}. ${guideSources(guide.sources)}</p><details class="merchant-guidance" ${merchantIdentity(p.merchant) === "walmartmembership" ? "open" : ""}><summary>Eligibility and benefit details</summary><div class="merchant-tips">${guide.tips.map((t) => `<div><h3>${esc(t.title)}</h3><p>${esc(t.text)}</p><p class="small">${guideSources(t.sources)}</p></div>`).join("")}</div>${guide.membership ? '<button class="text-button" data-action="track-walmart-benefit">Track the monthly membership credit</button>' : ""}</details>` : '<p class="muted">No curated merchant guide yet. Save confirmed details from your account or a posted purchase. Notes stay in this browser; verified reward rules can change future estimates.</p>'}${effectiveCategory(p) !== p.category ? '<p class="notice compact">Grocery bonuses are excluded from this estimate. Confirmed merchant-specific rules can override the base-rate assumption.</p>' : ""}${related.length ? `<div class="related-benefits"><strong>Related benefits in your wallet</strong>${related.map((b) => `<p>${esc(cardName(b.cardId))} · ${esc(b.title)} · ${money(b.amount - b.used)} tracked remaining <button class="text-button" data-action="edit-benefit" data-id="${b.id}">Review</button></p>`).join("")}<p class="small muted">These amounts are not added to shopping rewards. A membership credit does not reimburse merchandise.</p></div>` : ""}<details class="saved-knowledge" ${saved.length ? "open" : ""}><summary>Your saved knowledge for this payment method (${saved.length})</summary>${saved.length ? saved.map(knowledgeCard).join("") : '<p class="muted">Nothing saved yet. Each card and checkout method keeps its own rules.</p>'}</details></div></details>`;
+}
+function knowledgeView() {
+  const records = (state.merchantKnowledge || []).filter(belongs);
+  return `<p class="muted">Keep what you learn from issuer terms and posted rewards. Verified rules apply only to the saved card, merchant and payment method until their review date. Notes never change reward totals.</p>${records.length ? `<div class="feature-grid">${records.map(knowledgeCard).join("")}</div>` : empty("Build your wallet’s memory", "Save a merchant detail after checking an offer or a posted purchase. It will be available next time you shop.", "add-knowledge", "Remember a detail")}`;
+}
+function editKnowledge(id, draft = {}) {
+  if (!requireCard()) return;
+  const k = (state.merchantKnowledge || []).find((k) => k.id === id) || {
+    cardId: visibleCards()[0]?.id || state.cards[0].id,
+    merchant: purchase.merchant,
+    channel: purchase.channel,
+    kind: "note",
+    rate: null,
+    checkedDate: today(),
+    endDate: dateAfter(90),
+    verified: false,
+    source: "",
+    notes: "",
+    ...draft,
+  };
+  modal(
+    id ? "Edit merchant knowledge" : "Remember a merchant detail",
+    `<form id="knowledge-form">${cardSelect(k.cardId)}${field("Merchant", "merchant", k.merchant, "text", 'required maxlength="120"')}${select("Payment method", "channel", Object.entries(CHANNELS), k.channel)}${select(
+      "What did you learn?",
+      "kind",
+      [
+        ["note", "Save an eligibility note"],
+        ["rate", "Use a confirmed reward rate"],
+        ["base", "Use base rewards only"],
+      ],
+      k.kind,
+    )}<div id="knowledge-rate" ${k.kind === "rate" ? "" : "hidden"}>${numField("Cash-equivalent rate (%)", "rate", k.rate ?? "", 'max="100" ' + (k.kind === "rate" ? "required" : "disabled"))}</div><div class="form-grid">${field("Checked on", "checkedDate", k.checkedDate, "date", 'required max="' + today() + '"')}${field("Review after", "endDate", k.endDate, "date", "required")}</div>${field("Evidence URL (optional)", "source", k.source, "url", 'maxlength="2000"')}${textArea("What you checked / exclusions", "notes", k.notes)}${check("I verified this detail for this card and payment method.", "verified", k.verified)}<p class="field-help">Only a confirmed, current rate/base rule changes estimates. A merchant rate replaces category rewards; it does not stack with them. Use this for an uncapped rate. Track capped promotions under Category rewards, and store one-time credits as Offers.</p>${formFooter("Save knowledge", id, "knowledge")}</form>`,
+    { id },
+  );
+}
+function trackWalmartBenefit() {
+  if (!requireCard()) return;
+  const cards = visibleCards().filter(
+    (c) =>
+      /platinum/i.test(c.name) &&
+      !/business/i.test(c.name) &&
+      /amex|american express/i.test(c.issuer),
+  );
+  if (!cards.length) {
+    toast("Add your eligible U.S. Consumer Platinum Card to the wallet first.");
+    go("wallet");
+    return;
+  }
+  const existing = state.benefits.find(
+    (b) =>
+      cards.some((c) => c.id === b.cardId) &&
+      /walmart/i.test(b.title) &&
+      b.cadence === "monthly" &&
+      b.month === today().slice(0, 7),
+  );
+  if (existing) {
+    editBenefit(existing.id);
+    return;
+  }
+  editBenefit(null, {
+    cardId: cards.length === 1 ? cards[0].id : "",
+    candidates: cards,
+    title: "Walmart+ monthly membership credit",
+    amount: 12.95,
+    cadence: "monthly",
+    source: KNOWLEDGE_SOURCES.membership.url,
+    notes:
+      "Check eligibility for your U.S. Consumer Platinum account. Base monthly Walmart+ membership only; this is not a shopping credit. Published allowance is $12.95 plus applicable taxes. Adjust the allowance for actual eligible tax after verifying your statement. Source checked 2026-12-08.",
+  });
+}
+
 function offersView() {
   const tabs = [
     ["offers", "Merchant offers", state.offers.filter(belongs).length],
     ["rules", "Category rewards", state.rules.filter(belongs).length],
+    [
+      "knowledge",
+      "Saved knowledge",
+      (state.merchantKnowledge || []).filter(belongs).length,
+    ],
   ];
-  return `${heading("LITTLE PERKS. REAL POSSIBILITIES.", "More from the cards you have.", "Keep your offers, category rewards and benefits within reach.", `<button class="btn primary" data-action="add-${offerTab === "offers" ? "offer" : offerTab === "rules" ? "rule" : "benefit"}">${icon("plus")} Add ${offerTab === "offers" ? "an offer" : offerTab === "rules" ? "a category" : "a benefit"}</button>`)}<div class="tabs" role="tablist" aria-label="Offer types">${tabs.map(([id, l, n]) => `<button role="tab" aria-selected="${offerTab === id}" class="${offerTab === id ? "selected" : ""}" data-action="offer-tab" data-id="${id}">${l}<span>${n}</span></button>`).join("")}</div>${offerTab === "offers" ? merchantOffersView() : offerTab === "rules" ? rulesView() : benefitsView()}`;
+  return `${heading("LITTLE PERKS. REAL POSSIBILITIES.", "More from the cards you have.", "Keep offers and the details you learn ready for your next purchase.", `<div class="button-row">${offerTab === "offers" ? `<button class="btn secondary" data-action="scan-offer">${icon("upload")} Scan an offer</button>` : ""}<button class="btn primary" data-action="add-${offerTab === "offers" ? "offer" : offerTab === "rules" ? "rule" : "knowledge"}">${icon("plus")} Add ${offerTab === "offers" ? "an offer" : offerTab === "rules" ? "a category" : "knowledge"}</button></div>`)}<div class="tabs" role="tablist" aria-label="Offer types">${tabs.map(([id, l, n]) => `<button role="tab" aria-selected="${offerTab === id}" class="${offerTab === id ? "selected" : ""}" data-action="offer-tab" data-id="${id}">${l}<span>${n}</span></button>`).join("")}</div>${offerTab === "offers" ? merchantOffersView() : offerTab === "rules" ? rulesView() : knowledgeView()}`;
 }
 function merchantOffersView() {
   const items = state.offers
@@ -535,19 +658,36 @@ function subscriptionsView() {
   }`;
 }
 function bonusesView() {
-  const items = state.bonuses.filter(belongs);
-  return `${heading("FROM FIRST PURCHASE TO REWARD", "Welcome offers, on track.", "Track the spend, the deadline, and when the reward actually arrives.", `<button class="btn primary" data-action="add-bonus">${icon("plus")} Track a welcome offer</button>`)}${
+  const all = state.bonuses.filter(belongs),
+    finished = (b) => !!(b.receivedDate || b.closedDate),
+    items = all.filter((b) =>
+      bonusTab === "finished" ? finished(b) : !finished(b),
+    );
+  return `${heading("FROM OPENING DAY TO REWARD", "Welcome offers, on track.", "Finish one offer, keep its history, and start the next with the exact dates and spending requirement.", `<div class="button-row"><button class="btn secondary" data-action="add-card">Add a new card</button><button class="btn primary" data-action="add-bonus">${icon("plus")} Track a welcome offer</button></div>`)}<div class="tabs" role="tablist" aria-label="Welcome offer status">${[
+    ["active", "In progress"],
+    ["finished", "Finished"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button role="tab" aria-selected="${bonusTab === id}" class="${bonusTab === id ? "selected" : ""}" data-action="bonus-tab" data-id="${id}">${label} <span>${all.filter((b) => (id === "finished" ? finished(b) : !finished(b))).length}</span></button>`,
+    )
+    .join("")}</div>${
     items.length
       ? `<div class="feature-grid">${items
           .map((b) => {
             const remaining = Math.max(0, b.target - b.spent),
-              days = daysLeft(b.deadline);
-            return `<article class="section-card feature-card bonus-card"><div class="section-header"><div class="round-icon">${icon("gift")}</div>${badge(b.receivedDate ? "Reward received" : remaining === 0 ? "Awaiting reward" : days < 0 ? "Deadline passed" : `${days} days left`, b.receivedDate ? "green" : remaining === 0 ? "blue" : days <= 14 ? "amber" : "neutral")}</div><div class="eyebrow">${esc(ownerName(cardFor(b.cardId)?.ownerId))} · ${esc(cardName(b.cardId))}</div><h2>${esc(b.reward)}</h2><p>${money(b.target)} qualifying spend by ${fmtDate(b.deadline)}</p><div class="bonus-progress-value"><strong>${money(b.spent)}</strong><span> / ${money(b.target)}</span></div><div class="progress"><div style="width:${pct(b.spent, b.target)}%"></div></div><div class="progress-caption"><strong>${money(remaining)} to go</strong><span>${Math.floor(pct(b.spent, b.target))}% complete</span></div><div class="bonus-guidance">${b.receivedDate ? `Reward received on ${fmtDate(b.receivedDate)}.` : remaining === 0 ? "Spend target met. Confirm qualification and reward posting with your issuer." : days < 0 ? "Deadline passed. Check your final qualifying spend." : `About ${money(remaining / Math.max(1, Math.ceil((days + 1) / 7)))} per week. Count only purchases you already planned.`}</div><div class="button-row"><button class="btn secondary" data-action="edit-bonus" data-id="${b.id}">Edit offer</button>${!b.receivedDate ? `<button class="btn primary" data-action="${remaining === 0 ? "receive-bonus" : "add-spend"}" data-id="${b.id}">${remaining === 0 ? "Mark reward received" : "Update spend"}</button>` : ""}</div></article>`;
+              days = daysLeft(b.deadline),
+              stage = welcomeOfferStage(b);
+            return `<article class="section-card feature-card bonus-card"><div class="section-header"><div class="round-icon">${icon("gift")}</div>${badge(stage === "received" ? "Reward received" : stage === "closed" ? "Closed" : stage === "awaiting" ? "Awaiting reward" : stage === "overdue" ? "Deadline passed" : `${days} days left`, stage === "received" ? "green" : stage === "closed" ? "neutral" : stage === "awaiting" ? "blue" : days <= 14 ? "amber" : "neutral")}</div><div class="eyebrow">${esc(ownerName(cardFor(b.cardId)?.ownerId))} · ${esc(cardName(b.cardId))}</div><h2>${esc(b.reward)}</h2><p>${b.openedDate ? `Opened ${fmtDate(b.openedDate)} · ` : ""}${money(b.target)} qualifying spend by ${fmtDate(b.deadline)}</p><div class="bonus-progress-value"><strong>${money(b.spent)}</strong><span> / ${money(b.target)}</span></div><div class="progress"><div style="width:${pct(b.spent, b.target)}%"></div></div><div class="progress-caption"><strong>${money(remaining)} to go</strong><span>${Math.floor(pct(b.spent, b.target))}% complete</span></div><div class="bonus-guidance">${stage === "received" ? `Reward received on ${fmtDate(b.receivedDate)}.` : stage === "closed" ? `${b.closureReason === "expired" ? "Ended without a reward" : "Tracking stopped"} on ${fmtDate(b.closedDate)}. History preserved.` : stage === "awaiting" ? "Spend target met. Confirm qualification and reward posting with your issuer." : stage === "overdue" ? "Deadline passed. Record the final outcome, or correct the dates." : `About ${money(remaining / Math.max(1, Math.ceil((days + 1) / 7)))} per week. Count only purchases you already planned.`}</div><div class="button-row"><button class="btn secondary" data-action="edit-bonus" data-id="${b.id}">Edit offer</button>${finished(b) ? '<button class="btn primary" data-action="add-bonus">Start next offer</button>' : `<button class="btn primary" data-action="${stage === "awaiting" ? "receive-bonus" : "add-spend"}" data-id="${b.id}">${stage === "awaiting" ? "Mark reward received" : "Update spend"}</button>`}</div>${!finished(b) ? `<button class="text-button" data-action="close-bonus" data-id="${b.id}">Close this offer</button>` : b.closedDate ? `<button class="text-button" data-action="reopen-bonus" data-id="${b.id}">Reopen tracking</button>` : ""}</article>`;
           })
           .join("")}</div>`
       : empty(
-          "Keep your welcome offer in sight",
-          "Use the exact offer and spending deadline from your account.",
+          bonusTab === "finished"
+            ? "Your finished offers will stay here"
+            : "Start with your actual welcome offer",
+          bonusTab === "finished"
+            ? "Received and closed offers keep their original dates, spend and outcome."
+            : "Add the new card to your wallet, then enter its opening date, required spend, reward and exact deadline.",
           "add-bonus",
           "Track a welcome offer",
         )
@@ -560,14 +700,14 @@ function assistantView() {
         ? recommend(state, { ...a, date: today(), ownerId: ownerFilter })
         : [],
     top = results[0];
-  return `${heading("YOUR WALLET, IN PLAIN ENGLISH", "What are you planning?", "Tell Cardwise what you’re buying. We’ll compare the cards you already have.")}<section class="section-card assistant-panel"><form id="assistant-form"><label for="assistant-request">Your purchase</label><textarea id="assistant-request" name="request" rows="3" maxlength="1000" required placeholder="I’m booking a $500 flight with United.">${esc(assistantText)}</textarea><div class="button-row"><button type="button" class="btn secondary" data-action="voice-input">${icon("activity")} Speak</button><button class="btn primary">Compare my cards</button></div><p id="voice-status" class="small muted" role="status"></p></form><div class="quick-prompts">${["A $500 United flight", "Spend $100 at Starbucks", "Spend $80 on groceries"].map((t) => `<button class="prompt-chip" data-action="assistant-example" data-text="${esc(t)}">${t}</button>`).join("")}</div></section>${a ? (!a.amount ? `<div class="notice">${icon("info")} Include the amount, such as “a $500 flight”, so the comparison is meaningful.</div>` : !top ? empty("Add your cards first", "Confirm the reward rates in your wallet, then compare a purchase.", "add-card", "Add a card") : `<section class="section-card assistant-answer"><div class="eyebrow">BASED ON YOUR SAVED WALLET</div><h2>For ${esc(a.merchant || "this purchase")}, consider ${esc(top.card.name)}.</h2><p>${esc(ownerName(top.card.ownerId))}’s card has the highest recorded estimate: <strong>${money(top.total)}</strong> on ${money(a.amount)}. That includes ${money(top.baseReward)} in card rewards${top.offer ? ` and ${money(top.offerReward)} from an eligible saved offer` : ""}.</p>${top.bonus ? `<p>It can also move you toward ${esc(top.bonus.reward)} if this purchase qualifies.</p>` : ""}${a.needsMerchant ? '<p class="small muted">Name the airline or merchant to check merchant-specific offers. The broad category alone may miss a better match.</p>' : ""}<p class="small muted">Assumed category: ${CATEGORIES[a.category]}. Method: ${CHANNELS[a.channel]}. Airline-specific and portal rates must be saved in your wallet; this is not live fare or benefit research.</p><div class="button-row"><button class="btn primary" data-action="assistant-details">Review all cards & assumptions</button><button class="btn secondary" data-action="speak-answer">Read answer aloud</button></div></section>`) : ""}<div class="bottom-note">${icon("shield")} Free wallet-based recommendations, not ChatGPT or a multi-model answer. Your browser may process voice online; your wallet is not sent to a model.</div>`;
+  return `${heading("YOUR WALLET, IN PLAIN ENGLISH", "What are you planning?", "Tell Cardwise what you’re buying. We’ll compare the cards you already have.")}<section class="section-card assistant-panel"><form id="assistant-form"><label for="assistant-request">Your purchase</label><textarea id="assistant-request" name="request" rows="3" maxlength="1000" required placeholder="I’m booking a $500 flight with United.">${esc(assistantText)}</textarea><div class="button-row"><button type="button" class="btn secondary" data-action="voice-input">${icon("activity")} Speak</button><button class="btn primary">Compare my cards</button></div><p id="voice-status" class="small muted" role="status"></p></form><div class="quick-prompts">${["Spend $100 at Walmart", "A $500 United flight", "Spend $100 at Starbucks"].map((t) => `<button class="prompt-chip" data-action="assistant-example" data-text="${esc(t)}">${t}</button>`).join("")}</div></section>${a ? merchantContextView({ ...a, date: today(), ownerId: ownerFilter }) : ""}${a ? (!a.amount ? `<div class="notice">${icon("info")} Include the amount, such as “a $500 flight”, so the comparison is meaningful.</div>` : !top ? empty("Add your cards first", "Confirm the reward rates in your wallet, then compare a purchase.", "add-card", "Add a card") : `<section class="section-card assistant-answer"><div class="eyebrow">BASED ON YOUR SAVED WALLET</div><h2>For ${esc(a.merchant || "this purchase")}, consider ${esc(top.card.name)}.</h2><p>${esc(ownerName(top.card.ownerId))}’s card has the highest recorded estimate: <strong>${money(top.total)}</strong> on ${money(a.amount)}. That includes ${money(top.baseReward)} in card rewards${top.offer ? ` and ${money(top.offerReward)} from an eligible saved offer` : ""}.</p>${top.bonus ? `<p>It can also move you toward ${esc(top.bonus.reward)} if this purchase qualifies.</p>` : ""}${a.needsMerchant ? '<p class="small muted">Name the airline or merchant to check merchant-specific offers. The broad category alone may miss a better match.</p>' : ""}<p class="small muted">Assumed category: ${CATEGORIES[a.category]}. Method: ${CHANNELS[a.channel]}. Airline-specific and portal rates must be saved in your wallet; this is not live fare or benefit research.</p><div class="button-row"><button class="btn primary" data-action="assistant-details">Review all cards & assumptions</button><button class="btn secondary" data-action="speak-answer">Read answer aloud</button></div></section>`) : ""}<div class="bottom-note">${icon("shield")} Free wallet-based recommendations, not ChatGPT or a multi-model answer. Your browser may process voice online; your wallet is not sent to a model.</div>`;
 }
 function activityView() {
   const items = state.transactions.filter(belongs),
     total = items.reduce((s, t) => s + t.amount, 0),
     expected = items.reduce((s, t) => s + t.estimatedReward, 0),
     confirmed = items.reduce((s, t) => s + (t.confirmedReward ?? 0), 0);
-  return `${heading("THE LITTLE WINS ADD UP", "Your rewards, in the real world.", "Keep estimated rewards separate from what actually arrives.")}<div class="stats-grid three"><div class="stat-card"><span class="stat-label">Logged spending</span><strong>${money(total)}</strong></div><div class="stat-card"><span class="stat-label">Estimated rewards</span><strong>${money(expected)}</strong></div><div class="stat-card"><span class="stat-label">Confirmed rewards</span><strong>${money(confirmed)}</strong></div></div>${items.length ? `<div class="section-card table-wrap"><table><thead><tr><th>Purchase</th><th>Card</th><th>Spent</th><th>Estimated</th><th>Confirmed</th><th>Actions</th></tr></thead><tbody>${items.map((t) => `<tr><td><strong>${esc(t.merchant)}</strong><span>${fmtDate(t.date)} · ${CHANNELS[t.channel]}</span></td><td>${esc(cardName(t.cardId))}<span>${esc(ownerName(cardFor(t.cardId)?.ownerId))}</span></td><td>${money(t.amount)}</td><td>${money(t.estimatedReward)}</td><td>${t.confirmedReward === null ? badge("Pending", "amber") : money(t.confirmedReward)}</td><td><div class="table-actions"><button class="text-button" data-action="confirm-reward" data-id="${t.id}">${t.confirmedReward === null ? "Confirm" : "Edit"}</button><button class="text-button muted" data-action="undo-purchase" data-id="${t.id}">Undo</button></div></td></tr>`).join("")}</tbody></table></div>` : empty("Your first win is waiting", "Compare a purchase, then choose “Log purchase” to start your history.")}<div class="bottom-note">${icon("info")} Undoing a purchase also reverses its linked welcome-bonus progress, category spend and offer usage.</div>`;
+  return `${heading("THE LITTLE WINS ADD UP", "Your rewards, in the real world.", "Keep estimated rewards separate from what actually arrives.")}<div class="stats-grid three"><div class="stat-card"><span class="stat-label">Logged spending</span><strong>${money(total)}</strong></div><div class="stat-card"><span class="stat-label">Estimated rewards</span><strong>${money(expected)}</strong></div><div class="stat-card"><span class="stat-label">Confirmed rewards</span><strong>${money(confirmed)}</strong></div></div>${items.length ? `<div class="section-card table-wrap"><table><thead><tr><th>Purchase</th><th>Card</th><th>Spent</th><th>Estimated</th><th>Confirmed</th><th>Actions</th></tr></thead><tbody>${items.map((t) => `<tr><td><strong>${esc(t.merchant)}</strong><span>${fmtDate(t.date)} · ${CHANNELS[t.channel]}</span></td><td>${esc(cardName(t.cardId))}<span>${esc(ownerName(cardFor(t.cardId)?.ownerId))}</span></td><td>${money(t.amount)}</td><td>${money(t.estimatedReward)}</td><td>${t.confirmedReward === null ? badge("Pending", "amber") : money(t.confirmedReward)}</td><td><div class="table-actions"><button class="text-button" data-action="confirm-reward" data-id="${t.id}">${t.confirmedReward === null ? "Confirm" : "Edit"}</button>${t.confirmedReward !== null ? `<button class="text-button" data-action="learn-purchase" data-id="${t.id}">Remember terms</button>` : ""}<button class="text-button muted" data-action="undo-purchase" data-id="${t.id}">Undo</button></div></td></tr>`).join("")}</tbody></table></div>` : empty("Your first win is waiting", "Compare a purchase, then choose “Log purchase” to start your history.")}<div class="bottom-note">${icon("info")} Undoing a purchase also reverses its linked welcome-bonus progress, category spend and offer usage.</div>`;
 }
 function settingsView() {
   return `${heading("A PLACE FOR THE PRACTICAL THINGS", "Your wallet. Your rules.", "Manage cardholders, take a backup, or start fresh.")}<div class="settings-grid"><section class="section-card settings-card"><div class="round-icon">${icon("users")}</div><h2>Your cardholders</h2><p>Profiles organize cards on this device. They do not create shared accounts or sync between devices.</p><form id="owners-form">${state.owners.map((o) => `<label>Cardholder name<input name="owner-${esc(o.id)}" value="${esc(o.name)}" required maxlength="80"></label>`).join("")}<div class="button-row"><button class="btn primary">Save names</button><button type="button" class="btn secondary" data-action="add-owner">${icon("plus")} Add cardholder</button></div></form></section><section class="section-card settings-card"><div class="round-icon">${icon("download")}</div><h2>A backup you can keep</h2><p>Your wallet lives in this browser’s local storage. Clearing browser data removes it. Export a JSON backup to restore it here or transfer it to another device.</p><div class="button-row"><button class="btn primary" data-action="export">${icon("download")} Export backup</button><button class="btn secondary" data-action="import">${icon("upload")} Import backup</button></div>${conflict ? '<button class="btn secondary" data-action="raw-backup">Download saved data for recovery</button>' : ""}<div class="notice compact">${icon("shield")} Backups contain your financial tracking data. Keep them somewhere private.</div></section><section class="section-card settings-card"><div class="round-icon">${icon("spark")}</div><h2>A clean start</h2><p>You are using ${state.mode === "demo" ? "the fictional demo wallet" : "your personal wallet"}. You can start a fresh wallet or explore sample data. Replacing your wallet requires confirmation.</p><div class="button-row"><button class="btn secondary" data-action="start-wallet">Start an empty wallet</button><button class="btn secondary" data-action="reset-demo">Load demo wallet</button></div><button class="text-button danger" data-action="clear-data">Delete wallet data</button></section><section class="section-card settings-card"><div class="round-icon">${icon("info")}</div><h2>Transparent by design</h2><p>No bank login. No analytics. No automatic transactions. Cardwise compares the terms you enter and calculates estimates in your browser.</p><p>Starter standard reward rates were reviewed on December 1, 2026. Issuer terms can change. Confirm your specific card before enabling its rates.</p><div class="source-list">${Object.entries(
@@ -691,7 +831,7 @@ function requireCard() {
   }
   return true;
 }
-function editOffer(id) {
+function editOffer(id, draft = null) {
   if (!requireCard()) return;
   const o = state.offers.find((o) => o.id === id) || {
     cardId: visibleCards()[0]?.id || state.cards[0].id,
@@ -709,10 +849,11 @@ function editOffer(id) {
     status: "available",
     notes: "",
     source: "",
+    ...draft,
   };
   modal(
     id ? "Offer details" : "Add a merchant offer",
-    `<form id="offer-form"><div class="notice compact">${icon("info")} Adding an offer here does not enroll it with your bank. This tracker treats each offer as single-use and a single qualifying purchase.</div>${cardSelect(o.cardId)}<div class="form-grid">${field("Merchant (exact name)", "merchant", o.merchant, "text", 'required maxlength="120" placeholder="e.g. Starbucks"')}${field("Offer title", "title", o.title, "text", 'required maxlength="200" placeholder="e.g. Your next coffee"')}${select(
+    `<form id="offer-form">${draft ? `<div class="notice">Review the scan before saving. ${draft.cardId ? "Confirm the matched cardholder." : "Choose the cardholder’s card."} Unclear fields stay blank; choose eligible payment methods from the actual terms.</div>` : ""}<div class="notice compact">${icon("info")} Adding an offer here does not enroll it with your bank. This tracker treats each offer as single-use and a single qualifying purchase.</div>${cardSelect(o.cardId)}<div class="form-grid">${field("Merchant (exact name)", "merchant", o.merchant, "text", 'required maxlength="120" placeholder="e.g. Starbucks"')}${field("Offer title", "title", o.title, "text", 'required maxlength="200" placeholder="e.g. Your next coffee"')}${select(
       "Reward type",
       "kind",
       [
@@ -729,9 +870,23 @@ function editOffer(id) {
         ["redeemed", "Credit received"],
       ],
       o.status,
-    )}${field("Source URL (optional)", "source", o.source, "url", 'maxlength="2000"')}${sourceLink(o.source)}${commonNotes(o)}${formFooter("Save offer", id, "offer")}</form>`,
-    { type: "offer", id },
+    )}${field("Source URL (optional)", "source", o.source, "url", 'maxlength="2000"')}${sourceLink(o.source)}${commonNotes(o)}${o.scanText ? `<details class="scan-context"><summary>Original extracted text${o.capturedAt ? ` · ${fmtDate(o.capturedAt)}` : ""}</summary><pre>${esc(o.scanText)}</pre></details>` : ""}${draft ? check("I reviewed the extracted cardholder, amounts, dates and restrictions.", "confirmScreenshot", false) : ""}${formFooter("Save offer", id, "offer")}</form>`,
+    {
+      type: "offer",
+      id,
+      screenshot: !!draft,
+      scanText: o.scanText || "",
+      capturedAt: o.capturedAt || (draft ? today() : ""),
+    },
   );
+  if (draft && !draft.cardId) {
+    const sel = $("#offer-form select[name=cardId]");
+    sel.insertAdjacentHTML(
+      "afterbegin",
+      '<option value="" selected>Select the cardholder’s card</option>',
+    );
+    sel.required = true;
+  }
 }
 function editRule(id) {
   if (!requireCard()) return;
@@ -762,12 +917,12 @@ function editBonus(id) {
     target: "",
     spent: 0,
     reward: "",
-    deadline: dateAfter(90),
+    deadline: "",
     notes: "",
   };
   modal(
     id ? "Manage welcome bonus" : "Track a welcome bonus",
-    `<form id="bonus-form">${cardSelect(b.cardId)}${field("Reward you were offered", "reward", b.reward, "text", 'required maxlength="200" placeholder="e.g. 60,000 points or $200"')}<div class="form-grid">${numField("Qualifying spend required ($)", "target", b.target, 'required min="0.01"')}${numField("Qualifying spend so far ($)", "spent", b.spent, "required")}${field("Spending deadline", "deadline", b.deadline, "date", "required")}${field("Account opened (optional)", "openedDate", b.openedDate || "", "date")}${field("Reward received (optional)", "receivedDate", b.receivedDate || "", "date", 'max="' + today() + '"')}</div><p class="field-help">Use the exact deadline and offer from your account. Log eligible purchases to update progress, or update the total manually. One unfinished bonus per card is supported.</p>${commonNotes(b)}${formFooter("Save bonus", id, "bonus")}</form>`,
+    `<form id="bonus-form">${cardSelect(b.cardId)}${field("Reward you were offered", "reward", b.reward, "text", 'required maxlength="200" placeholder="e.g. 60,000 points or $200"')}<div class="form-grid">${numField("Qualifying spend required ($)", "target", b.target, 'required min="0.01"')}${numField("Qualifying spend so far ($)", "spent", b.spent, "required")}${field("Spending deadline", "deadline", b.deadline, "date", "required")}${field("Account opened", "openedDate", b.openedDate || "", "date", (id ? "" : "required ") + 'max="' + today() + '"')}${field("Reward received (optional)", "receivedDate", b.receivedDate || "", "date", 'max="' + today() + '"')}</div><p class="field-help">Use the exact deadline and offer from your account. Log eligible purchases to update progress, or update the total manually. One unfinished bonus per card is supported.</p>${commonNotes(b)}${formFooter("Save bonus", id, "bonus")}</form>`,
     { type: "bonus", id },
   );
 }
@@ -835,11 +990,16 @@ function editSubscription(id) {
     { id },
   );
 }
-function screenshotImport() {
+function openScanDraft(text, kind) {
+  if (kind === "offer") editOffer(null, parseOfferText(text, state.cards));
+  else editBenefit(null, parseBenefitText(text, state.cards));
+}
+function screenshotImport(kind = "benefit") {
   if (!requireCard()) return;
   modal(
-    "Add a benefit screenshot",
-    `<div class="scan-intro"><div class="round-icon">${icon("upload")}</div><h3>One screenshot. Less typing.</h3><p>Choose a clear screenshot of one benefit, with the card name visible if possible.</p></div><label class="file-drop">Choose screenshot<input id="benefit-screenshot" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose benefit screenshot"></label><p id="scan-status" role="status" class="small muted">PNG, JPG or WebP · English text · up to 12 MB</p><p class="field-help">Text recognition runs on this device. The image is not uploaded or stored. You review the suggested card and details before saving.</p><details><summary>Paste text instead</summary><form id="screenshot-text-form">${textArea("Benefit text", "text", "")}<button class="btn secondary">Review extracted details</button></form></details>`,
+    kind === "offer" ? "Scan a merchant offer" : "Add a benefit screenshot",
+    `<div class="scan-intro"><div class="round-icon">${icon("upload")}</div><h3>One screenshot. Less typing.</h3><p>${kind === "offer" ? "Choose an offer screenshot, such as United/UA. Include the card name, spending requirement, reward and expiry." : "Choose a clear screenshot of one benefit, with the card name visible if possible."}</p></div><label class="file-drop">Choose screenshot<input id="benefit-screenshot" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose ${kind} screenshot"></label><p id="scan-status" role="status" class="small muted">PNG, JPG or WebP · English text · up to 12 MB</p><p class="field-help">Use a screenshot from your phone’s Photos or Files. Text recognition runs on this device. The image is not uploaded or stored. After review, the extracted terms stay in your wallet for future comparisons.</p><details><summary>Paste text instead</summary><form id="screenshot-text-form">${textArea(kind === "offer" ? "Offer text" : "Benefit text", "text", "")}<button class="btn secondary">Review extracted details</button></form></details>`,
+    { scanKind: kind },
   );
 }
 function logPurchase(id) {
@@ -940,6 +1100,7 @@ document.addEventListener("change", async (e) => {
     monthInput.required = monthly;
   }
   if (e.target.id === "benefit-screenshot") {
+    const kind = dialogContext?.scanKind || "benefit";
     const file = e.target.files[0];
     if (!file) return;
     scanController?.abort();
@@ -962,7 +1123,7 @@ document.addEventListener("change", async (e) => {
             "No readable text. Try a clearer screenshot or paste the text.",
           );
         scanController = null;
-        editBenefit(null, parseBenefitText(text, state.cards));
+        openScanDraft(text, kind);
       }
     } catch (error) {
       if (!controller.signal.aborted && $("#scan-status")) {
@@ -973,6 +1134,13 @@ document.addEventListener("change", async (e) => {
     return;
   }
 
+  if (e.target.name === "kind" && $("#knowledge-form")) {
+    const rate = e.target.value === "rate";
+    $("#knowledge-rate").hidden = !rate;
+    const input = $("#knowledge-form input[name=rate]");
+    input.disabled = !rate;
+    input.required = rate;
+  }
   if (e.target.id === "owner-filter") {
     ownerFilter = e.target.value;
     render();
@@ -988,8 +1156,14 @@ document.addEventListener("change", async (e) => {
       amazon: "shopping",
       marriott: "travel",
       costco: "other",
+      walmart: "other",
+      target: "other",
+      "walmart.com": "other",
+      "walmart+ membership": "other",
     };
     if (map[m]) f.elements.category.value = map[m];
+    if (/^(walmart|target|costco)\.com$/.test(m))
+      f.elements.channel.value = "online";
   }
 });
 $("#modal").addEventListener("click", (e) => {
@@ -1026,10 +1200,77 @@ document.addEventListener("click", async (e) => {
     closeModal();
     return fn?.();
   }
+  if (action === "shop-example") {
+    const choices = {
+      "walmart-store": { merchant: "Walmart", channel: "direct", amount: 100 },
+      "walmart-online": { merchant: "Walmart", channel: "online", amount: 100 },
+      "walmart-membership": {
+        merchant: "Walmart+ membership",
+        channel: "online",
+        amount: 12.95,
+      },
+    };
+    purchase = {
+      ...choices[id],
+      category: "other",
+      date: today(),
+      ownerId: ownerFilter,
+    };
+    go("compare");
+    return;
+  }
+  if (action === "add-knowledge" || action === "edit-knowledge")
+    return editKnowledge(
+      id,
+      button.dataset.merchant
+        ? { merchant: button.dataset.merchant, channel: button.dataset.channel }
+        : null,
+    );
+  if (action === "learn-card") return editKnowledge(null, { cardId: id });
+  if (action === "track-walmart-benefit") return trackWalmartBenefit();
+  if (action === "learn-purchase") {
+    const t = state.transactions.find((t) => t.id === id);
+    return editKnowledge(null, {
+      cardId: t.cardId,
+      merchant: t.merchant,
+      channel: t.channel,
+      notes: `Posted purchase on ${t.date}: ${money(t.amount)}. Confirmed combined rewards: ${money(t.confirmedReward)}. Separate merchant offer credits before entering a reusable card reward rate.`,
+    });
+  }
   if (action === "add-card" || action === "edit-card") return editCard(id);
   if (action === "add-offer" || action === "edit-offer") return editOffer(id);
   if (action === "add-rule" || action === "edit-rule") return editRule(id);
   if (action === "add-bonus" || action === "edit-bonus") return editBonus(id);
+  if (action === "bonus-tab") {
+    bonusTab = id;
+    render();
+    return;
+  }
+  if (action === "close-bonus")
+    return modal(
+      "Close a welcome offer",
+      `<form id="close-bonus-form"><p>Keep this offer in Finished with its dates and spending history. If you received the reward, use Mark reward received instead.</p>${select(
+        "Outcome",
+        "reason",
+        [
+          ["expired", "Ended without a reward"],
+          ["cancelled", "Stop tracking this offer"],
+        ],
+        "expired",
+      )}${field("Closed on", "date", today(), "date", 'required max="' + today() + '"')}${formFooter("Close offer")}</form>`,
+      { id },
+    );
+  if (action === "reopen-bonus") {
+    try {
+      const next = reopenWelcomeOffer(state, id);
+      bonusTab = "active";
+      commit(next, "Tracking reopened.");
+    } catch (error) {
+      toast(error.message);
+    }
+    return;
+  }
+
   if (action === "add-benefit" || action === "edit-benefit")
     return editBenefit(id);
   if (action === "offer-tab") {
@@ -1037,7 +1278,8 @@ document.addEventListener("click", async (e) => {
     return render();
   }
   if (action === "view-benefits") return go("benefits");
-  if (action === "scan-benefit") return screenshotImport();
+  if (action === "scan-benefit") return screenshotImport("benefit");
+  if (action === "scan-offer") return screenshotImport("offer");
   if (action === "benefit-tab") {
     benefitTab = id;
     render();
@@ -1092,10 +1334,10 @@ document.addEventListener("click", async (e) => {
     );
   if (action === "assistant-example") {
     assistantText = button.dataset.text;
-    assistantAnswer = parsePurchaseRequest(
-      assistantText,
-      state.offers.map((o) => o.merchant),
-    );
+    assistantAnswer = parsePurchaseRequest(assistantText, [
+      ...state.offers.map((o) => o.merchant),
+      ...(state.merchantKnowledge || []).map((k) => k.merchant),
+    ]);
     render();
     return;
   }
@@ -1221,6 +1463,7 @@ document.addEventListener("click", async (e) => {
             bonus: "bonuses",
             benefit: "benefits",
             subscription: "subscriptions",
+            knowledge: "merchantKnowledge",
           }[type];
           if (type === "benefit") {
             const record = next.benefits.find((b) => b.id === id);
@@ -1273,16 +1516,16 @@ document.addEventListener("submit", (e) => {
   try {
     if (f.id === "assistant-form") {
       assistantText = s("request");
-      assistantAnswer = parsePurchaseRequest(
-        assistantText,
-        state.offers.map((o) => o.merchant),
-      );
+      assistantAnswer = parsePurchaseRequest(assistantText, [
+        ...state.offers.map((o) => o.merchant),
+        ...(state.merchantKnowledge || []).map((k) => k.merchant),
+      ]);
       render();
       return;
     }
     if (f.id === "screenshot-text-form") {
       if (!s("text")) throw new Error("Paste some benefit text first.");
-      editBenefit(null, parseBenefitText(s("text"), state.cards));
+      openScanDraft(s("text"), dialogContext?.scanKind || "benefit");
       return;
     }
     if (f.id === "purchase-form") {
@@ -1313,6 +1556,43 @@ document.addEventListener("submit", (e) => {
         name: s(`owner-${o.id}`),
       }));
       commit(next, "Cardholder names saved.");
+      return;
+    }
+    if (f.id === "close-bonus-form") {
+      const closed = closeWelcomeOffer(state, id, {
+        date: s("date"),
+        reason: s("reason"),
+      });
+      bonusTab = "finished";
+      if (commit(closed, "Offer closed. History kept in Finished."))
+        closeModal();
+      return;
+    }
+    if (f.id === "knowledge-form") {
+      if (s("checkedDate") > today())
+        throw new Error("Use today or an earlier verification date.");
+      if (!s("notes"))
+        throw new Error("Record what you checked, including any exclusions.");
+      const record = {
+        id: id || uid(),
+        cardId: s("cardId"),
+        merchant: s("merchant"),
+        channel: s("channel"),
+        kind: s("kind"),
+        rate: s("kind") === "rate" ? n("rate") : null,
+        checkedDate: s("checkedDate"),
+        endDate: s("endDate"),
+        verified: checked("verified"),
+        source: s("source"),
+        notes: s("notes"),
+      };
+      if (
+        commit(
+          upsertKnowledge(state, record),
+          "Saved. This wallet will remember these terms.",
+        )
+      )
+        closeModal();
       return;
     }
     if (f.id === "subscription-form") {
@@ -1348,6 +1628,7 @@ document.addEventListener("submit", (e) => {
       if (s("date") > today())
         throw new Error("The received date cannot be in the future.");
       next.bonuses.find((b) => b.id === id).receivedDate = s("date");
+      bonusTab = "finished";
     } else if (f.id === "add-owner-form") {
       if (next.owners.length >= 20)
         throw new Error("A wallet supports up to 20 cardholders.");
@@ -1400,7 +1681,19 @@ document.addEventListener("submit", (e) => {
           verified: checked("verified"),
           status: s("status"),
           source: s("source"),
+          ...(dialogContext.scanText
+            ? {
+                scanText: dialogContext.scanText,
+                capturedAt: dialogContext.capturedAt,
+              }
+            : {}),
         };
+      if (
+        type === "offer" &&
+        dialogContext.screenshot &&
+        !checked("confirmScreenshot")
+      )
+        throw new Error("Review the extracted details before saving.");
       if (type === "rule")
         item = {
           ...item,
@@ -1424,18 +1717,19 @@ document.addEventListener("submit", (e) => {
           deadline: s("deadline"),
           openedDate: s("openedDate"),
           receivedDate: s("receivedDate"),
+          closedDate: next.bonuses.find((b) => b.id === id)?.closedDate || "",
+          closureReason:
+            next.bonuses.find((b) => b.id === id)?.closureReason || "",
         };
         if (
           !item.receivedDate &&
-          item.spent < item.target &&
-          item.deadline >= today() &&
+          !item.closedDate &&
           next.bonuses.some(
             (b) =>
               b.id !== id &&
               b.cardId === item.cardId &&
               !b.receivedDate &&
-              b.spent < b.target &&
-              b.deadline >= today(),
+              !b.closedDate,
           )
         )
           throw new Error(
@@ -1504,6 +1798,8 @@ document.addEventListener("submit", (e) => {
         throw new Error(
           "This offer is linked to a purchase. Undo the purchase before making it available again.",
         );
+      if (type === "bonus")
+        bonusTab = item.receivedDate || item.closedDate ? "finished" : "active";
       if (id) next[key] = next[key].map((x) => (x.id === id ? item : x));
       else next[key].push(item);
     } else if (f.id === "log-form") {

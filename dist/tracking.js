@@ -270,6 +270,8 @@ export function parsePurchaseRequest(text, savedMerchants = []) {
     merchant = "",
     channel = /reload|gift card|top.?up/.test(t) ? "reload" : "direct";
   const known = [
+    ["walmart", "Walmart", "other"],
+    ["target", "Target", "other"],
     ["starbucks", "Starbucks", "dining"],
     ["netflix", "Netflix", "other"],
     ["youtube", "YouTube", "other"],
@@ -281,12 +283,20 @@ export function parsePurchaseRequest(text, savedMerchants = []) {
     ["united", "United", "travel"],
     ["delta", "Delta", "travel"],
   ];
-  for (const [key, name, cat] of known)
-    if (new RegExp(`\\b${key}\\b`).test(t)) {
-      merchant = name;
-      category = cat;
-      break;
-    }
+  if (/\btravel\s*bank\b/.test(t)) {
+    merchant = "United TravelBank";
+    category = "travel";
+    channel = "reload";
+  }
+  if (/walmart.*(?:membership|plus)|walmart\s*\+/i.test(text))
+    merchant = "Walmart+ membership";
+  if (!merchant)
+    for (const [key, name, cat] of known)
+      if (new RegExp(`\\b${key}\\b`).test(t)) {
+        merchant = name;
+        category = cat;
+        break;
+      }
   if (!merchant) {
     const hay = ` ${normalize(text)} `;
     merchant =
@@ -309,6 +319,11 @@ export function parsePurchaseRequest(text, savedMerchants = []) {
       merchant = "Gas purchase";
     }
   }
+  if (
+    channel !== "reload" &&
+    /online|walmart\.com|target\.com|costco\.com/.test(t)
+  )
+    channel = "online";
   return {
     merchant,
     category,
@@ -316,4 +331,56 @@ export function parsePurchaseRequest(text, savedMerchants = []) {
     channel,
     needsMerchant: !merchant || merchant.endsWith("purchase"),
   };
+}
+
+export function welcomeOfferStage(bonus, asOf = today()) {
+  if (bonus.receivedDate) return "received";
+  if (bonus.closedDate) return "closed";
+  if (bonus.spent >= bonus.target) return "awaiting";
+  return bonus.deadline < asOf ? "overdue" : "active";
+}
+export function closeWelcomeOffer(state, id, { date, reason }, asOf = today()) {
+  if (!["expired", "cancelled"].includes(reason))
+    throw new Error(
+      "Choose why this offer ended. Use Mark reward received for a successful reward.",
+    );
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    isNaN(Date.parse(date)) ||
+    new Date(date + "T12:00:00Z").toISOString().slice(0, 10) !== date ||
+    date > asOf
+  )
+    throw new Error("Choose a real closing date no later than today.");
+  const next = structuredClone(state),
+    b = next.bonuses.find((b) => b.id === id);
+  if (!b) throw new Error("Welcome offer not found.");
+  if (b.receivedDate)
+    throw new Error("This reward is already recorded as received.");
+  if (b.openedDate && date < b.openedDate)
+    throw new Error("The closing date cannot precede the opening date.");
+  b.closedDate = date;
+  b.closureReason = reason;
+  return next;
+}
+
+export function reopenWelcomeOffer(state, id) {
+  const next = structuredClone(state);
+  const bonus = next.bonuses.find((b) => b.id === id);
+  if (!bonus?.closedDate || bonus.receivedDate)
+    throw new Error("Only a closed, unreceived welcome offer can be reopened.");
+  if (
+    next.bonuses.some(
+      (b) =>
+        b.id !== id &&
+        b.cardId === bonus.cardId &&
+        !b.closedDate &&
+        !b.receivedDate,
+    )
+  )
+    throw new Error(
+      "Finish or close this card’s other welcome offer before reopening this one.",
+    );
+  bonus.closedDate = "";
+  bonus.closureReason = "";
+  return next;
 }

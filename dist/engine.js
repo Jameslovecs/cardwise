@@ -1,3 +1,8 @@
+import {
+  effectiveCategory,
+  merchantRule,
+  merchantIdentity,
+} from "./knowledge.js";
 export const CATEGORIES = {
   dining: "Dining & coffee",
   grocery: "Groceries",
@@ -28,7 +33,8 @@ export const merchantKey = (s) =>
   String(s)
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
-export const merchantMatch = (a, b) => merchantKey(a) === merchantKey(b);
+export const merchantMatch = (a, b) =>
+  merchantIdentity(a) === merchantIdentity(b);
 const dateIssue = (item, date) =>
   item.startDate && date < item.startDate
     ? "Not started yet"
@@ -69,18 +75,23 @@ export function recommend(state, purchase) {
   return state.cards
     .filter((c) => !purchase.ownerId || c.ownerId === purchase.ownerId)
     .map((card) => {
+      const category = effectiveCategory(purchase);
+      const learnedRule = merchantRule(state, purchase, card.id);
       const fallbackRate = card.rateConfirmed
-        ? purchase.channel === "reload"
+        ? purchase.channel === "reload" || learnedRule?.kind === "base"
           ? card.baseRate
-          : (card.rates[purchase.category] ?? card.baseRate)
+          : (card.rates[category] ?? card.baseRate)
         : 0;
-      let baseReward = round((purchase.amount * fallbackRate) / 100);
+      const appliedRate =
+        learnedRule?.kind === "rate" ? learnedRule.rate : fallbackRate;
+      let baseReward = round((purchase.amount * appliedRate) / 100);
       let rule = null,
         ruleSpend = 0;
       for (const r of state.rules.filter(
         (r) =>
+          !learnedRule &&
           r.cardId === card.id &&
-          (r.category === purchase.category || r.category === "all"),
+          (r.category === category || r.category === "all"),
       )) {
         if (
           !r.activated ||
@@ -120,12 +131,15 @@ export function recommend(state, purchase) {
           b.cardId === card.id &&
           b.spent < b.target &&
           !b.receivedDate &&
+          !b.closedDate &&
           b.deadline >= purchase.date,
       );
       return {
         card,
         baseReward,
-        rate: fallbackRate,
+        rate: appliedRate,
+        learnedRule,
+        categoryAdjusted: category !== purchase.category,
         rule,
         ruleSpend,
         offer,
@@ -135,7 +149,7 @@ export function recommend(state, purchase) {
         excluded: matching
           .filter((o) => offerIssues(o, purchase).length)
           .map((o) => ({ offer: o, issues: offerIssues(o, purchase) })),
-        unknownRate: !card.rateConfirmed,
+        unknownRate: !card.rateConfirmed && learnedRule?.kind !== "rate",
         competingOffers: Math.max(0, eligible.length - 1),
       };
     })
@@ -209,6 +223,7 @@ export function removeCard(state, id) {
     "benefits",
     "transactions",
     ...(next.subscriptions ? ["subscriptions"] : []),
+    ...(next.merchantKnowledge ? ["merchantKnowledge"] : []),
   ])
     next[k] = next[k].filter((x) => x.cardId !== id);
   return next;
@@ -322,6 +337,12 @@ export function validateState(data) {
     )
       fail("Invalid offer details.");
   }
+  for (const o of data.offers) {
+    if (o.scanText !== undefined && !str(o.scanText, 5000))
+      fail("Invalid extracted offer text.");
+    if (o.capturedAt !== undefined && !optionalDate(o.capturedAt))
+      fail("Invalid offer capture date.");
+  }
   for (const r of data.rules)
     if (
       !str(r.title, 200) ||
@@ -413,6 +434,19 @@ export function validateState(data) {
     }
   }
   for (const b of data.bonuses) {
+    if (
+      b.closedDate !== undefined &&
+      (!optionalDate(b.closedDate) ||
+        (b.closedDate && b.openedDate && b.closedDate < b.openedDate))
+    )
+      fail("Invalid welcome offer closing date.");
+    if (
+      b.closureReason !== undefined &&
+      !["", "expired", "cancelled"].includes(b.closureReason)
+    )
+      fail("Invalid welcome offer outcome.");
+    if (b.closedDate && !b.closureReason) fail("Choose a closing outcome.");
+
     if (b.receivedDate !== undefined && !optionalDate(b.receivedDate))
       fail("Invalid reward received date.");
     if (
@@ -468,6 +502,50 @@ export function validateState(data) {
         )
           fail("Invalid subscription payment.");
         ids.add(p.id);
+      }
+    }
+  }
+  if (data.merchantKnowledge !== undefined) {
+    if (
+      !Array.isArray(data.merchantKnowledge) ||
+      data.merchantKnowledge.length > 10000
+    )
+      fail("Invalid merchant knowledge.");
+    const scopes = new Set();
+    for (const k of data.merchantKnowledge) {
+      if (
+        !k ||
+        !str(k.id, 100) ||
+        !/^[a-zA-Z0-9_-]+$/.test(k.id) ||
+        ids.has(k.id) ||
+        !cardIds.has(k.cardId) ||
+        !str(k.merchant, 120) ||
+        !merchantIdentity(k.merchant) ||
+        !Object.hasOwn(CHANNELS, k.channel) ||
+        !["rate", "base", "note"].includes(k.kind) ||
+        (k.kind === "rate" ? !num(k.rate, 100) : k.rate !== null) ||
+        !date(k.checkedDate) ||
+        !date(k.endDate) ||
+        k.endDate < k.checkedDate ||
+        !bool(k.verified) ||
+        !str(k.notes, 2000) ||
+        !k.notes.trim() ||
+        !str(k.source, 2000)
+      )
+        fail("Invalid merchant knowledge record.");
+      if (k.source) {
+        try {
+          if (!["https:", "http:"].includes(new URL(k.source).protocol))
+            fail("Use an http or https knowledge source.");
+        } catch {
+          fail("Invalid knowledge source URL.");
+        }
+      }
+      ids.add(k.id);
+      if (k.kind !== "note") {
+        const key = `${k.cardId}:${merchantIdentity(k.merchant)}:${k.channel}`;
+        if (scopes.has(key)) fail("Duplicate merchant reward rule.");
+        scopes.add(key);
       }
     }
   }

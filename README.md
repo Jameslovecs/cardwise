@@ -23,10 +23,12 @@ These are illustrative offers and categories, not claims that your bank has offe
 - Category rules with total rates, spending caps, used spend, activation and expiration.
 - Welcome bonuses with qualifying-spend progress, deadlines and manual corrections.
 - Monthly benefits with automatic new periods, retained history, dated credit receipts and undo.
-- Screenshot import: on-device English OCR suggests a card and benefit details for review; ambiguous cardholders require a choice.
+- Screenshot import for benefits and merchant offers: on-device English OCR suggests the card, merchant, reward, spend requirement and expiry for review; ambiguous cardholders require a choice. Offer captures retain their original extracted text and capture date.
+- Saved merchant knowledge: card- and checkout-specific eligibility notes or confirmed uncapped rates that improve later comparisons.
+- Sourced Walmart shopping and Walmart+ membership guidance, with separate checkout methods and benefit tracking.
 - Subscription billing schedules: monthly, every six months or yearly, with payment history and undo.
 - Individual card anniversaries using month/day, without inventing an opening year.
-- Welcome-offer spending deadlines, account opening dates and reward-received dates.
+- Welcome-offer opening dates, spending deadlines and reward-received dates, plus Finished history and a fresh tracker for the next offer.
 - Free voice/text assistant using the saved wallet, merchant offers and reward rules, with optional read-aloud.
 - Purchase history that distinguishes estimated and confirmed rewards.
 - Atomic purchase logging and undo across offers, category caps and welcome bonuses.
@@ -56,7 +58,7 @@ Any static HTTP host can serve `dist/`. Keep the relative asset paths intact; ha
 
 Wallet data is stored in `localStorage` under `cardwise.wallet.v1`. The app has no account system, analytics, bank API, advertising or backend database. Fonts are self-hosted. Hosting providers still handle ordinary page requests and may retain normal access logs. External source links open the issuer’s website only when clicked.
 
-Screenshot pixels are processed on the device and are not uploaded or saved. Extracted text stays in the review form until you save it as notes. The OCR model may be cached in IndexedDB. Browser speech recognition may send audio to your browser vendor; Cardwise does not send your wallet to a model. Typing is always available.
+Screenshot pixels are processed on the device and are not uploaded or saved. Extracted text stays in the review form until you confirm and save it. Offer imports retain the original extracted terms and capture date alongside editable notes; these are included in backups. The OCR model may be cached in IndexedDB. Browser speech recognition may send audio to your browser vendor; Cardwise does not send your wallet to a model. Typing is always available.
 
 **Export a backup before clearing browser data or moving to another browser.** Browser storage is not encrypted and is not a substitute for a secure vault. Do not enter card numbers, security codes, credentials, account numbers or other secrets. Personal wallet files belong outside the public repo (`private/` is ignored).
 
@@ -71,7 +73,9 @@ The public demo uses fictional cardholders, personalized offers, bonuses and ben
 - The highest applicable category **total rate** wins; category rates do not add together. Spend above its remaining cap falls back to the standard rate.
 - Reloads/gift cards use the base rate unless an explicitly enabled category rule covers reloads. Their eligibility is never inferred from dining.
 - Only one merchant offer is counted, and only when activated, confirmed, unused, within its dates, over its minimum and eligible for the chosen payment method.
-- Merchant names match exactly after case, punctuation and spacing normalization. They are not guessed from substrings.
+- Merchant names match after normalization, with explicit aliases for United/UA, Walmart, Target and Costco. Walmart+ membership stays distinct from merchandise, and United TravelBank stays distinct from airfare.
+- Walmart, Target and Costco grocery purchases use a conservative base-rate assumption. A current, confirmed merchant-specific rule can override it.
+- A saved uncapped merchant rate replaces category rewards for that card and checkout method; it never stacks with category rates. Unconfirmed, future or expired rules do not affect totals.
 - Only the highest-value qualifying merchant offer is used. Benefits and welcome bonuses are not added to immediate savings.
 - A logged offer becomes pending and cannot be used twice. Undo restores its availability and reverses recorded spending deltas.
 
@@ -79,7 +83,8 @@ Standard starter rates for Freedom Flex, Sapphire Preferred and Double Cash were
 
 ## Current limitations
 
-- **Manual offer entry; no issuer scraping, bank sync, automatic enrollment or live offer discovery.**
+- **Offer entry by screenshot or manual form; no issuer scraping, bank sync, automatic enrollment or live offer discovery.**
+- Merchant knowledge grows through details you review and save. It does not continuously browse the web or learn issuer eligibility automatically. Curated source checks are dated in the app.
 - **No cloud/household sync, login, email or push reminders.** Profiles are on one browser; use backups to transfer a wallet.
 - Single-use, single-purchase merchant offers only. Cumulative-spend offers, repeated redemptions, overlapping shared category caps and issuer-specific exclusions need manual handling.
 - Calendar-month benefits get new periods when the app opens, with previous history retained. Custom, quarterly and annual allowances still use manually entered periods. Benefit reimbursements are not included in purchase estimates.
@@ -96,6 +101,8 @@ dist/                Deployable app (also the editable source; no bundler)
   app.js             UI, forms, state persistence and backups
   engine.js          Pure recommendation, accounting and schema functions
   tracking.js        Monthly history, subscriptions, OCR parsing and assistant requests
+  knowledge.js       Sourced merchant guides and saved eligibility/rate rules
+  offer-scan.js      Review-first offer text extraction
   ocr.js             Local screenshot recognition and cancellation
   vendor/ocr/        Pinned Tesseract.js, WebAssembly core and English model
   data.js            Templates and explicitly fictional demo data

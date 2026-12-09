@@ -1,10 +1,10 @@
 # Release verification
 
-Release 1.1 verified locally on December 8, 2026; original comparison regression flows were verified on December 1, 2026. No real transactions or bank connections were used.
+Release 1.2 verified locally on December 8, 2026; original comparison regression flows were verified on December 1, 2026. No real transactions or bank connections were used.
 
 ## Automated checks
 
-`npm run check` passes JavaScript syntax checks and **69 Node tests** covering:
+`npm run check` passes JavaScript syntax checks and **91 Node tests** covering:
 
 - Direct purchase versus reload, minimum spend, fixed/percentage offer caps.
 - Expired, future, unactivated, unverified, pending and redeemed offers.
@@ -17,6 +17,22 @@ Release 1.1 verified locally on December 8, 2026; original comparison regression
 - Attribute-injection IDs and attempts to log future purchases.
 
 New automated coverage includes calendar-month rollover, leap dates, historical credit receipts and undo, repeat stopping, owner filters, old-backup compatibility, screenshot parsing and ambiguous owners/amounts, semiannual and month-end schedules, payment undo, card anniversaries, received bonuses, and assistant parsing.
+
+## Version 1.2 checks
+
+Automated additions cover merchant aliases, membership/TravelBank separation, grocery exclusions, owner/card/channel scoping, current versus stale knowledge, non-stacking merchant rates, duplicate-rule rejection, backup validation, offer parsing/redaction, retained scan text, welcome-offer closure and overlapping-reopen protection.
+
+Browser checks on fictional records:
+
+- Upload `tests/fixtures/ua-offer-sample.png` with the actual file chooser. Local OCR extracts Freedom Flex, United, $25 credit, $200 minimum and January 31, 2027 expiry. Payment methods, activation and confirmation initially remain unset.
+- Save the reviewed capture without activation: the offer remains unconfirmed. Reload and reopen it: original extracted text and its TravelBank exclusion remain available.
+- Explicitly activate and confirm the fictional offer: the assistant estimates $27 on a $200 United flight ($2 card rewards + $25 offer). A $200 United TravelBank request receives no airfare offer credit.
+- Walmart baseline: the fictional Double Cash returns $2 on $100. Save a fictional verified 4% in-store Freedom Flex rule: the estimate changes to $4 and survives reload. Walmart.com remains $2 on Double Cash, with no in-store rule applied.
+- Close the old Freedom Flex bonus: Finished retains $350/$500 and the closing outcome/date. Start a fictional next offer with a December 8 opening date, $3,000 target and March 8 deadline; original history remains. Reopening the old offer is blocked while the new one is unfinished.
+- Assistant **Remember a detail** uses the assistant's current merchant and checkout method.
+- Phone-width screenshot importer and shopping flow inspected at 390px, plus desktop layout at 1440px. No page-level horizontal overflow; browser error log empty.
+
+Actual user-specific UA terms and the exact new card/welcome offer were not supplied. No personal offer values were fabricated. The fixture is explicitly fictional. Physical iPhone file selection and live microphone capture were not exercised.
 
 ## Version 1.1 browser checks
 
@@ -58,6 +74,7 @@ Live microphone capture, audio playback quality and physical iPhone behavior wer
 7. Repeat the screenshot fixture and confirm every field before saving; test pasted text and cancel.
 8. Review old months, a custom future-ended benefit, card anniversaries and six-month subscription history.
 9. Try a voice transcript without an amount and check that it requests one instead of inventing a price.
-10. Verify the public root and assets return HTTPS 200 and open without authentication.
+10. Repeat the offer screenshot, saved merchant rate, checkout isolation and welcome-offer history flows above.
+11. Verify the public root and assets return HTTPS 200 and open without authentication.
 
 The automated suite does not replace testing issuer eligibility. No claim is made that example offers are available or that a specific issuer will reimburse a transaction.
