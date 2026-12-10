@@ -1,8 +1,8 @@
 # Cardwise
 
-**Make every card count.** A free, local-first credit card companion for households: compare cards before a purchase, track personalized merchant offers, and keep welcome bonuses and benefits on schedule.
+A free, local-first credit card tracker for households: compare cards before a purchase, track personalized merchant offers, and keep welcome bonuses and benefits on schedule.
 
-**[Open Cardwise](https://jameslovecs.github.io/cardwise/)** · [Sites mirror](https://cardwise-wallet.jamesbonds520.chatgpt.site) · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md)
+**[Open Cardwise](https://jameslovecs.github.io/cardwise/)** · [Sites mirror](https://cardwise-wallet.jamesbonds520.chatgpt.site) · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Design notes](docs/DESIGN.md)
 
 ## Try it in 30 seconds
 
@@ -15,6 +15,10 @@
 These are illustrative offers and categories, not claims that your bank has offered them to you.
 
 ## What works
+
+- A practical Today dashboard with the next 30 days, unused benefits, bonus progress and direct record/update actions.
+- Search offers as you type; combine cardholder, card and status filters, and sort by expiration, merchant or card.
+- Phone navigation with Today, Choose card, Benefits, Offers and More; compact card records instead of decorative card mockups.
 
 - Separate cardholder profiles with an optional household filter.
 - Add, edit and delete cards; record fees, renewal dates, sources, notes and cash-equivalent reward rates.
@@ -56,7 +60,7 @@ Any static HTTP host can serve `dist/`. Keep the relative asset paths intact; ha
 
 ## Privacy and data ownership
 
-Wallet data is stored in `localStorage` under `cardwise.wallet.v1`. The app has no account system, analytics, bank API, advertising or backend database. Fonts are self-hosted. Hosting providers still handle ordinary page requests and may retain normal access logs. External source links open the issuer’s website only when clicked.
+Wallet data is stored in `localStorage` under `cardwise.wallet.v1`. The app has no account system, analytics, bank API, advertising or backend database. The interface uses system fonts. Hosting providers still handle ordinary page requests and may retain normal access logs. External source links open the issuer’s website only when clicked.
 
 Screenshot pixels are processed on the device and are not uploaded or saved. Extracted text stays in the review form until you confirm and save it. Offer imports retain the original extracted terms and capture date alongside editable notes; these are included in backups. The OCR model may be cached in IndexedDB. Browser speech recognition may send audio to your browser vendor; Cardwise does not send your wallet to a model. Typing is always available.
 
@@ -106,8 +110,9 @@ dist/                Deployable app (also the editable source; no bundler)
   ocr.js             Local screenshot recognition and cancellation
   vendor/ocr/        Pinned Tesseract.js, WebAssembly core and English model
   data.js            Templates and explicitly fictional demo data
-  styles.css         Responsive styling and self-hosted font declarations
-  fonts/             OFL-licensed DM Sans and Manrope fonts
+  workspace.js       Offer browsing, status filters and sorting
+  styles.css         Responsive layout and system-font typography
+  fonts/             Legacy OFL-licensed fonts (not loaded by the current UI)
 scripts/serve.mjs    Small local static server
 tests/               Node built-in test runner
 docs/                Setup, usage, security and release verification

@@ -4,11 +4,19 @@
 
 Choose **Create my wallet**, or open **Data & settings → Start an empty wallet**. This replaces the demo after confirmation. In Data & settings, name the cardholders. Profiles organize cards locally; they do not grant access to another person’s device.
 
-Under **My wallet → Add a card**, select a template or enter a custom card. Use the exact product version. You do not need a card number. Enter the annual fee and next renewal if useful. **Card anniversary** takes month/day, for example `04-16`. Set it separately for each cardholder; the app does not assume their opening dates match. Anniversaries appear on wallet cards and in upcoming reminders.
+Under **Cards → Add card**, select a template or enter a custom card. Use the exact product version. You do not need a card number. Enter the annual fee and next renewal if useful. **Card anniversary** takes month/day, for example `04-16`. Set it separately for each cardholder; the app does not assume their opening dates match. Anniversaries appear on wallet cards and in upcoming reminders.
 
 Reward fields take cash-equivalent percentages. A rate of 4 points per dollar at your assumed 0.8 cents per point means `3.2`. Leave categories blank to use the base rate. Confirm the rates before enabling them. Starter templates include only selected standard categories, not every possible issuer promotion.
 
 If you received a private starter JSON, use **Data & settings → Import backup**. Review the card versions and rate assumptions. Unknown products start with unconfirmed rates and do not invent rewards.
+
+## Everyday navigation
+
+**Today** shows cards, ready offers, remaining benefit allowances and welcome-offer progress. The date list covers the next 30 days. Record posted benefit credits or update bonus spending directly from this screen. Overdue unfinished welcome offers get a separate review link.
+
+On phones, use the bottom bar for **Today**, **Choose card**, **Benefits** and **Offers**. **More** opens Cards, Welcome offers, Activity, Voice & text, and Data & settings. The cardholder selector remains at the top.
+
+On **Offers**, search by merchant, card or cardholder; results update as you type. Combine this with a card filter and status: Ready, Expiring soon (within 30 days), Needs review, Credit pending, Redeemed or Expired. Sort by expiration date, merchant or card name. The Ready filter requires activation, confirmation and a current date; it does not certify every possible purchase. Open **Review** to inspect restrictions. A card's **View offers** shortcut applies its card filter.
 
 ## Add personalized offers
 
@@ -29,11 +37,11 @@ In your bank’s app, inspect an offer and activate it there. In **Offers → Me
 4. Select the eligible checkout methods. Activation and confirmation start unchecked; enable them only after reviewing the issuer's terms and activating the offer with the issuer.
 5. Confirm review and save. The original extracted text, capture date, card, amount, dates and editable notes stay in this browser. Reopen the offer to read **Original extracted text**. The image itself is discarded.
 
-Saved eligible offers participate in **What card next?** and **Ask Cardwise**. An unactivated or unconfirmed offer stays available for review but contributes no credit. Gift cards, TravelBank, portals, cumulative spending and other exclusions still require a human check. A United airfare offer does not automatically match a United TravelBank request.
+Saved eligible offers participate in **Choose a card** and **Voice & text**. An unactivated or unconfirmed offer stays available for review but contributes no credit. Gift cards, TravelBank, portals, cumulative spending and other exclusions still require a human check. A United airfare offer does not automatically match a United TravelBank request.
 
 ## Remember merchant eligibility
 
-In **What card next?**, try **Walmart in store**, **Walmart.com** or **Walmart+ membership**. Expand **Eligibility & saved details** to see dated source guidance, related benefits and what your wallet remembers. Membership credits are separate from merchandise rewards.
+In **Choose a card**, try **Walmart in store**, **Walmart.com** or **Walmart+ membership**. Expand **Eligibility & saved details** to see dated source guidance, related benefits and what your wallet remembers. Membership credits are separate from merchandise rewards.
 
 Choose **Remember a detail**, or go to **Offers → Saved knowledge**. Select the card, merchant and payment method, then save an eligibility note, a confirmed uncapped cash-equivalent rate, or a base-rewards-only rule. Include what you checked, exclusions, verification date and review date. A note is context only; a confirmed, current rate/base rule changes future estimates for that exact scope. A saved merchant rate replaces category rewards, rather than adding to them. Capped promotions belong in **Category rewards** and one-time credits in **Merchant offers**.
 
@@ -88,7 +96,7 @@ Once the spending target is met, the card shows **Awaiting reward**. Use **Mark 
 
 Received offers move to **Finished**. If an offer expired without a reward or you stopped tracking it, use **Close this offer** and record the outcome/date. Its spending and dates remain in Finished. **Start next offer** opens a fresh tracker without overwriting history. **Reopen tracking** corrects a mistaken closure, provided there is no other unfinished offer on the same card. This only changes the tracker; it never closes or opens a bank account.
 
-## Ask Cardwise
+## Voice & text
 
 Type a simple request such as “I’m booking a $500 flight with United,” or tap **Speak** in a supported browser. Review the transcript and choose **Compare my cards**. The assistant uses saved card rates, applicable merchant offers, category rules and welcome-offer context. It recognizes common merchants and names already saved in your offers.
 

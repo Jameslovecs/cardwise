@@ -1,10 +1,10 @@
 # Release verification
 
-Release 1.2 verified locally on December 8, 2026; original comparison regression flows were verified on December 1, 2026. No real transactions or bank connections were used.
+Release 1.3 verified locally on December 9, 2026; original comparison regression flows were verified on December 1, 2026. No real transactions or bank connections were used.
 
 ## Automated checks
 
-`npm run check` passes JavaScript syntax checks and **91 Node tests** covering:
+`npm run check` passes JavaScript syntax checks and **98 Node tests** covering:
 
 - Direct purchase versus reload, minimum spend, fixed/percentage offer caps.
 - Expired, future, unactivated, unverified, pending and redeemed offers.
@@ -17,6 +17,18 @@ Release 1.2 verified locally on December 8, 2026; original comparison regression
 - Attribute-injection IDs and attempts to log future purchases.
 
 New automated coverage includes calendar-month rollover, leap dates, historical credit receipts and undo, repeat stopping, owner filters, old-backup compatibility, screenshot parsing and ambiguous owners/amounts, semiannual and month-end schedules, payment undo, card anniversaries, received bonuses, and assistant parsing.
+
+## Version 1.3 redesign checks
+
+- Offer browsing tests cover activation/confirmation/start dates, multi-word merchant/card/cardholder search, owner/card isolation, inclusive 30-day expiration filters, pending credits after expiry, archived sorting and non-mutation.
+- Desktop offer list: Ready reduces the fictional demo to two offers; filtering to Sam's Sapphire Preferred and searching “sam amazon” returns only Amazon. Card-specific shortcuts preserve the owner/card scope.
+- The demo Starbucks comparison still returns $13 for Freedom Flex, with the same reward breakdown.
+- On a 390px viewport, the bottom navigation and More menu open Cards, offers and other screens; the card directory and responsive offer rows do not overflow horizontally.
+- Record a fictional $5 dining benefit credit from Today: current remaining benefits fall from $85 to $80, and the dining allowance shows $10. Reload preserves the receipt; undo restores $15 dining and $35 monthly allowances.
+- Screenshot OCR still extracts the synthetic United offer. Live search updates without losing focus; empty-result Clear filters restores the list. Log a $100 Starbucks purchase with qualifying-spend confirmation: bonus progress increases from $350 to $450, then undo restores $350 and releases the offer.
+- Inspected 1440px desktop and 390px phone layouts; no page-level horizontal overflow and no browser console errors.
+
+This release changes presentation and offer browsing. Reward eligibility/accounting and the wallet backup schema remain compatible with prior releases. Phone testing uses browser viewport emulation, not a physical iPhone.
 
 ## Version 1.2 checks
 
